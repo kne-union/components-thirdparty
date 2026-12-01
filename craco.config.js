@@ -16,7 +16,8 @@ module.exports = {
   },
   plugins: [
     {
-      plugin: CracoRemoteComponentsPlugin
+      plugin: CracoRemoteComponentsPlugin,
+      options: { reactCompiler: true }
     }
   ]
 };
