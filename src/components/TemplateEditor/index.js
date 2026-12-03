@@ -15,7 +15,7 @@ import style from './style.module.scss';
 
 export { renderTemplate, htmlToText, textToHtml };
 
-const TEXT_TOOLBAR_ITEMS = ['undo', 'redo', '|', 'insertTemplateVariable', 'insertTemplateCondition'];
+const TEXT_TOOLBAR_ITEMS = ['undo', 'redo', '|', 'insertTemplateVariable', 'insertTemplateCondition', 'insertTemplateLoop'];
 
 const PREVIEW_BASE_CSS = `
 body{margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;font-size:14px;line-height:1.7;color:#262626;word-break:break-word}
@@ -90,6 +90,7 @@ const TemplateEditorField = withLocale(
     previewData,
     subject,
     condition = true,
+    loop = true,
     config,
     readOnly = false,
     copyable = false,
@@ -105,7 +106,10 @@ const TemplateEditorField = withLocale(
 
     const editorConfig = useMemo(() => {
       const toolbarItems = (isText ? TEXT_TOOLBAR_ITEMS : EMAIL_TOOLBAR_ITEMS).filter(
-        item => (item !== 'insertTemplateVariable' || variables.length > 0) && (item !== 'insertTemplateCondition' || condition !== false)
+        item =>
+          (item !== 'insertTemplateVariable' || variables.length > 0) &&
+          (item !== 'insertTemplateCondition' || condition !== false) &&
+          (item !== 'insertTemplateLoop' || (loop !== false && variables.length > 0))
       );
       return Object.assign(
         { toolbar: { items: toolbarItems }, templateVariable: { variables, previewData } },
@@ -118,9 +122,16 @@ const TemplateEditorField = withLocale(
             isText && { allowBlock: false }
           )
         },
+        loop !== false && {
+          templateLoop: Object.assign(
+            { allowElse: true, allowNesting: true },
+            typeof loop === 'object' ? loop : null,
+            isText && { allowBlock: false }
+          )
+        },
         config
       );
-    }, [isText, variables, previewData, condition, config]);
+    }, [isText, variables, previewData, condition, loop, config]);
 
     const preview = useMemo(() => {
       if (mode !== 'preview') {

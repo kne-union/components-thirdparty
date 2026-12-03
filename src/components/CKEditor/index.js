@@ -74,6 +74,7 @@ import LiveComponentPlugin from './LiveComponentPlugin';
 import EchartPlugin from './EchartPlugin';
 import TemplateVariablePlugin from './TemplateVariablePlugin';
 import TemplateConditionPlugin from './TemplateConditionPlugin';
+import TemplateLoopPlugin from './TemplateLoopPlugin';
 import FormCreatorPlugin from './FormCreatorPlugin';
 import EmailStylePlugin from './emailStylePlugin';
 import DialogToolbarLayoutPlugin from './dialogToolbarLayout';
@@ -167,6 +168,7 @@ const richTextPlugins = [
   EchartPlugin,
   TemplateVariablePlugin,
   TemplateConditionPlugin,
+  TemplateLoopPlugin,
   FormCreatorPlugin,
   EmailStylePlugin
 ];
@@ -543,6 +545,7 @@ const CKEditorFieldView = withLocale(
     model3d: model3dProp,
     openCompareValueModal,
     openConditionEditorModal,
+    openLoopEditorModal,
     markdownOptions,
     onBlur,
     onFocus,
@@ -636,6 +639,10 @@ const CKEditorFieldView = withLocale(
           openCompareValueModal,
           openConditionEditorModal
         };
+        merged.templateLoop = {
+          ...(merged.templateLoop || {}),
+          openLoopEditorModal
+        };
         return merged;
       }
 
@@ -672,7 +679,7 @@ const CKEditorFieldView = withLocale(
           getOptions: () => markdownRenderOptionsRef.current
         }
       };
-    }, [isMarkdown, config, liveComponentConfig, formCreatorConfig, model3dConfig, ckeditorI18n, openCompareValueModal, openConditionEditorModal, themeToken, locale]);
+    }, [isMarkdown, config, liveComponentConfig, formCreatorConfig, model3dConfig, ckeditorI18n, openCompareValueModal, openConditionEditorModal, openLoopEditorModal, themeToken, locale]);
 
     const wrapperStyle = useMemo(() => {
       if (!measuredToolbarDropdownMaxWidth) {
@@ -929,11 +936,53 @@ const CKEditorField = createWithRemoteLoader({
     }
   );
 
+  const openLoopEditorModal = useRefCallback(({ title, data, variables, i18n, onSubmit }) => {
+    const { Input, Select } = FormInfo.fields;
+    const variableOptions = (variables || [])
+      .filter(item => item?.name)
+      .map(item => ({ label: item.label || item.name, value: item.name }));
+    const modalApi = formModal({
+      title: title || i18n?.templateLoopEdit || '编辑循环',
+      size: 'small',
+      zIndex: resolveNestedOverlayZIndex(),
+      formProps: {
+        data: {
+          item: data?.item || 'item',
+          collection: data?.collection || variableOptions[0]?.value || ''
+        },
+        onSubmit: formData => {
+          const item = String(formData?.item || '').trim();
+          const collection = String(formData?.collection || '').trim();
+          if (!item || !collection) {
+            message.error(i18n?.templateLoopFieldsRequired || '请填写循环项与集合变量');
+            return false;
+          }
+          if (!/^[A-Za-z_]\w*$/.test(item)) {
+            message.error(i18n?.templateLoopItemInvalid || '循环项须为合法标识符');
+            return false;
+          }
+          onSubmit?.({ item, collection });
+          modalApi.close();
+        }
+      },
+      children: (
+        <FormInfo
+          column={1}
+          list={[
+            <Input name="item" label={i18n?.templateLoopItemLabel || '循环项'} rule="REQ" />,
+            <Select name="collection" label={i18n?.templateLoopCollectionLabel || '集合变量'} rule="REQ" options={variableOptions} />
+          ]}
+        />
+      )
+    });
+  });
+
   return (
     <CKEditorFieldView
       {...props}
       openCompareValueModal={openCompareValueModal}
       openConditionEditorModal={openConditionEditorModal}
+      openLoopEditorModal={openLoopEditorModal}
     />
   );
 });
@@ -1065,5 +1114,6 @@ export {
   formatConditionBadge,
   findConditionMatches
 } from './TemplateConditionPlugin/conditionSyntax';
+export { resolveTemplateLoopSettings, unwrapTemplateLoopSpans, findForMatches } from './TemplateLoopPlugin/loopSyntax';
 
 export default CKEditor;

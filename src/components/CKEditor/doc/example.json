@@ -168,6 +168,21 @@
       ]
     },
     {
+      "title": "邮件模版循环",
+      "description": "插入 {% for item in collection %} 壳，支持空集合 else、forloop.index、行内/块级；getData 保留 data-template-loop-* 属性",
+      "code": "./templateLoop.js",
+      "scope": [
+        {
+          "name": "_CKEditor",
+          "packageName": "@components/CKEditor"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        }
+      ]
+    },
+    {
       "title": "FormCreator 表单",
       "description": "config.formCreator 配置编辑区；Content 用 formCreator.formProps 给所有表单 Form 传参",
       "code": "./formCreator.js",

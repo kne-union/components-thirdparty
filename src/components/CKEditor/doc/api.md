@@ -150,10 +150,30 @@
 | 名称                         | 说明                                                                                                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | findUnbalancedTemplateTags   | 扫描 `{{ }}` / `{% %}` 是否配对，返回错误或 null                                                                                                                      |
-| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% else %}` / `{% endif %}` 与块级注释，再用 liquidjs 解析配对 |
+| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% for %}` / `{% else %}` / `{% endif %}` / `{% endfor %}` 与块级注释，再用 liquidjs 解析配对 |
 | unwrapTemplateConditionSpans | 将编辑器中间态 condition span 转为 Liquid `{% if %}`                                                                                                                  |
+| unwrapTemplateLoopSpans      | 将编辑器中间态 loop span 转为 Liquid `{% for %}`                                                                                                                      |
 | buildConditionExpression     | 由 subject/operator/value 生成 Liquid 条件表达式                                                                                                                      |
 | findConditionMatches         | 在文本中找出规范形态的 if/else 匹配                                                                                                                                   |
+| findForMatches               | 在文本中找出规范形态的 for/endfor 匹配                                                                                                                                |
+
+#### 邮件模版循环（TemplateLoopPlugin）
+
+- 工具栏：`insertTemplateLoop`（需自行加入 `config.toolbar.items`；集合列表来自 `templateVariable.variables` 或 `templateLoop.variables`）
+- 编辑态：默认行内循环壳；选中后浮动条可「编辑循环」「空集合」「块级」
+- `getData` / `onChange`：循环最外层保留 `data-template-loop-*`（块级为 `data-template-loop-layout="block"`），内部是 Liquid `{% for item in collection %}…{% else %}…{% endfor %}`
+- 回填：识别规范 `{% for %}`（可带 `{% # ck-layout:loop-block %}`）；区间 / `limit` 等白名单外写法不 widget 化
+
+#### templateLoop 参数（config.templateLoop）
+
+| 字段         | 说明                                                                                          | 类型    | 默认值              |
+| ------------ | --------------------------------------------------------------------------------------------- | ------- | ------------------- |
+| variables    | 可选；不传则复用 `templateVariable.variables` 作集合白名单                                     | array   | 同 templateVariable |
+| allowElse    | 是否允许空集合分支                                                                            | boolean | `true`              |
+| allowNesting | 块级循环 then/else 内是否允许再套循环；行内始终不可嵌套                                       | boolean | `true`              |
+| allowBlock   | 是否允许切换为块级；为 `false` 时浮动条隐藏「块级」                                           | boolean | `true`              |
+| defaultItem  | 新建循环的默认项别名                                                                          | string  | `'item'`            |
+| display      | 新建循环的默认展示                                                                            | string  | `'inline'`          |
 
 #### liveComponent 参数（`config.liveComponent` / Content.liveComponent）
 
@@ -234,7 +254,7 @@
 | useToolbarDropdownMaxWidth      | 对容器 ref 做 ResizeObserver，返回当前可用最大宽度             |
 | EMAIL_STYLE_PRESETS             | 邮件样式的**唯一声明来源**，下面几项均由它派生                 |
 | EMAIL_STYLE_DEFINITIONS         | 邮件模版 Style 预设，可直接赋给 `config.style.definitions`     |
-| EMAIL_TOOLBAR_ITEMS             | 邮件模版推荐工具栏（含模版变量、模版条件与 `style`）           |
+| EMAIL_TOOLBAR_ITEMS             | 邮件模版推荐工具栏（含模版变量、模版条件、模版循环与 `style`） |
 | EMAIL_STYLE_CSS                 | 无前缀邮件样式 CSS，可注入邮件模版外壳                         |
 | toEmailHtml                     | 兜底工具：给 class 版 HTML 补 inline style（正常流程无需调用） |
 | findUnbalancedTemplateTags      | 模版 `{{ }}` / `{% %}` 配对检查                                |

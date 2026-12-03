@@ -60,6 +60,21 @@
           "packageName": "antd"
         }
       ]
+    },
+    {
+      "title": "循环块与示例数据切换",
+      "description": "用 {% for item in roles %} 渲染岗位列表，支持 forloop.index 与空集合 else；切换示例数据可在预览中对比效果",
+      "code": "./loop.js",
+      "scope": [
+        {
+          "name": "_TemplateEditor",
+          "packageName": "@components/TemplateEditor"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        }
+      ]
     }
   ]
 }

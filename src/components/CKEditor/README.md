@@ -2,14 +2,15 @@
 
 ### 概述
 
-基于 CKEditor 5 的富文本编辑器封装，面向表单与内容生产场景，提供完整工具栏、图片/表格编辑、Markdown 输出，以及 3D 模型、视频、交互组件、FormCreator 表单、邮件模版变量与行内条件等富媒体能力。
+基于 CKEditor 5 的富文本编辑器封装，面向表单与内容生产场景，提供完整工具栏、图片/表格编辑、Markdown 输出，以及 3D 模型、视频、交互组件、FormCreator 表单、邮件模版变量 / 条件 / 循环等富媒体能力。
 
 ### 主要特性
 
 - **双模式**：富文本（HTML）与 Markdown（`isMarkdown`），Markdown 下自动剔除 3D、视频、交互组件、图表、表单相关工具与配置
 - **富媒体插件**：GLB 3D 模型（`@google/model-viewer`）、HTML5 视频、LiveComponent（`LiveComponentEditor` 编辑 + `LiveComponentView` 渲染）、FormCreator（搭建器编辑 + `SchemaRenderer` 渲染）
-- **邮件模版变量**：`TemplateVariablePlugin` 支持插入 Liquid 变量（`{{ name }}` / `{{ name | raw }}`），编辑态显示 label 芯片；配合 `validateTemplateHtml` 把模版语法收敛在变量输出与 if/else 的安全范围内
+- **邮件模版变量**：`TemplateVariablePlugin` 支持插入 Liquid 变量（`{{ name }}` / `{{ name | raw }}`），编辑态显示 label 芯片；配合 `validateTemplateHtml` 把模版语法收敛在安全白名单内
 - **邮件模版条件**：`TemplateConditionPlugin` 默认插入单条件壳（真值/假值/有值/空值/等于/不等于 + 可选否则）；「编辑条件」弹窗可添加扁平且/或多谓词；可选把 if / else 切成块级（`data-template-condition-layout`）
+- **邮件模版循环**：`TemplateLoopPlugin` 插入 `{% for item in collection %}` 壳，支持空集合 else、`forloop.*`、行内/块级与嵌套
 - **统一上传**：图片、3D、视频共用 `uploadAdapter` / `preset.apis.file`，未配置 `upload` 时回退 base64
 - **预览增强**：`CKEditor.Content` 同步视频尺寸、挂载交互组件/表单/图表、3D 全屏预览（含移动端 overlay）
 - **工具栏适配**：`CKEditor.Field` 按容器宽度设置 `--ck-toolbar-dropdown-max-width`，避免「显示更多」下拉过宽
@@ -20,7 +21,7 @@
 - 需要嵌入 3D 产品模型或说明视频的营销/帮助文档
 - 需要可配置、可复用的交互区块（LiveComponent）的运营页面
 - 需要在富文本中嵌入可填写表单（FormCreator / SchemaRenderer）的场景
-- 邮件/通知等 Liquid 模版内容编写（变量与条件）
+- 邮件/通知等 Liquid 模版内容编写（变量、条件与循环）
 - 技术文档等需要 Markdown 源码编辑与输出的场景
 
 
@@ -889,6 +890,65 @@ render(<BaseExample />);
 
 ```
 
+- 邮件模版循环
+- 插入 {% for item in collection %} 壳，支持空集合 else、forloop.index、行内/块级；getData 保留 data-template-loop-* 属性
+- _CKEditor(@components/CKEditor),antd(antd)
+
+```jsx
+const { default: CKEditor, EMAIL_STYLE_DEFINITIONS, EMAIL_TOOLBAR_ITEMS } = _CKEditor;
+const { Flex, Card, Space, Typography, Divider } = antd;
+const { useState } = React;
+const { Title, Paragraph, Text } = Typography;
+
+const templateVariableConfig = {
+  variables: [
+    { name: 'userName', label: '用户名' },
+    { name: 'roles', label: '岗位列表' }
+  ]
+};
+
+const initData = &#96;<p>亲爱的{{ userName }}，您的岗位如下：</p>{% for item in roles %}<p>{{ forloop.index }}. {{ item.name }}</p>{% else %}<p>暂无岗位</p>{% endfor %}&#96;;
+
+const BaseExample = () => {
+  const [content, setContent] = useState(initData);
+
+  return (
+    <Flex vertical gap={16}>
+      <Card>
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <div>
+            <Title level={4}>邮件模版循环</Title>
+            <Paragraph type="secondary">
+              工具栏「循环」按集合变量插入 <Text code>{'{% for item in collection %}'}</Text> 壳；选中后浮动条可编辑循环项/集合、切换空集合分支，或切成块级。
+              <Text code>getData</Text> 在循环最外层保留 <Text code>data-template-loop-*</Text>，内部是 Liquid for / endfor。
+            </Paragraph>
+          </div>
+          <CKEditor.Field
+            value={content}
+            onChange={setContent}
+            config={{
+              toolbar: { items: EMAIL_TOOLBAR_ITEMS },
+              style: { definitions: EMAIL_STYLE_DEFINITIONS },
+              templateVariable: templateVariableConfig,
+              templateLoop: { allowElse: true, allowNesting: true }
+            }}
+          />
+          <Divider orientation="left">getData / onChange 原始内容</Divider>
+          <Text code style={{ whiteSpace: 'pre-wrap', display: 'block' }}>
+            {content}
+          </Text>
+          <Divider orientation="left">内容预览</Divider>
+          <CKEditor.Content>{content}</CKEditor.Content>
+        </Space>
+      </Card>
+    </Flex>
+  );
+};
+
+render(<BaseExample />);
+
+```
+
 - FormCreator 表单
 - config.formCreator 配置编辑区；Content 用 formCreator.formProps 给所有表单 Form 传参
 - _CKEditor(@components/CKEditor),_FormCreator(@components/FormCreator),antd(antd)
@@ -1318,10 +1378,30 @@ render(<ModalExample />);
 | 名称                         | 说明                                                                                                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | findUnbalancedTemplateTags   | 扫描 `{{ }}` / `{% %}` 是否配对，返回错误或 null                                                                                                                      |
-| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% else %}` / `{% endif %}` 与块级注释，再用 liquidjs 解析配对 |
+| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% for %}` / `{% else %}` / `{% endif %}` / `{% endfor %}` 与块级注释，再用 liquidjs 解析配对 |
 | unwrapTemplateConditionSpans | 将编辑器中间态 condition span 转为 Liquid `{% if %}`                                                                                                                  |
+| unwrapTemplateLoopSpans      | 将编辑器中间态 loop span 转为 Liquid `{% for %}`                                                                                                                      |
 | buildConditionExpression     | 由 subject/operator/value 生成 Liquid 条件表达式                                                                                                                      |
 | findConditionMatches         | 在文本中找出规范形态的 if/else 匹配                                                                                                                                   |
+| findForMatches               | 在文本中找出规范形态的 for/endfor 匹配                                                                                                                                |
+
+#### 邮件模版循环（TemplateLoopPlugin）
+
+- 工具栏：`insertTemplateLoop`（需自行加入 `config.toolbar.items`；集合列表来自 `templateVariable.variables` 或 `templateLoop.variables`）
+- 编辑态：默认行内循环壳；选中后浮动条可「编辑循环」「空集合」「块级」
+- `getData` / `onChange`：循环最外层保留 `data-template-loop-*`（块级为 `data-template-loop-layout="block"`），内部是 Liquid `{% for item in collection %}…{% else %}…{% endfor %}`
+- 回填：识别规范 `{% for %}`（可带 `{% # ck-layout:loop-block %}`）；区间 / `limit` 等白名单外写法不 widget 化
+
+#### templateLoop 参数（config.templateLoop）
+
+| 字段         | 说明                                                                                          | 类型    | 默认值              |
+| ------------ | --------------------------------------------------------------------------------------------- | ------- | ------------------- |
+| variables    | 可选；不传则复用 `templateVariable.variables` 作集合白名单                                     | array   | 同 templateVariable |
+| allowElse    | 是否允许空集合分支                                                                            | boolean | `true`              |
+| allowNesting | 块级循环 then/else 内是否允许再套循环；行内始终不可嵌套                                       | boolean | `true`              |
+| allowBlock   | 是否允许切换为块级；为 `false` 时浮动条隐藏「块级」                                           | boolean | `true`              |
+| defaultItem  | 新建循环的默认项别名                                                                          | string  | `'item'`            |
+| display      | 新建循环的默认展示                                                                            | string  | `'inline'`          |
 
 #### liveComponent 参数（`config.liveComponent` / Content.liveComponent）
 

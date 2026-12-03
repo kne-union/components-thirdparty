@@ -4,12 +4,12 @@
 
 ### 组件概述
 
-TemplateEditor 是邮件 / 通知模板编辑器，基于 CKEditor 的邮件工具栏与 Liquid 模板变量、条件插件，提供「编辑 / 预览」两种模式：编辑时可插入变量与条件块，预览时用示例数据渲染出真实邮件效果，并可切换电脑、手机宽度。
+TemplateEditor 是邮件 / 通知模板编辑器，基于 CKEditor 的邮件工具栏与 Liquid 模板变量、条件、循环插件，提供「编辑 / 预览」两种模式：编辑时可插入变量、条件块与循环块，预览时用示例数据渲染出真实邮件效果，并可切换电脑、手机宽度。
 
 ### 主要特性
 
 - 邮件专用工具栏与样式预设（标题、按钮、提示条、页脚等），预览时自动 inline 样式，贴近邮件客户端效果
-- 插入模板变量（`{{ name }}`）与条件块（`{% if %}`），输出标准 Liquid 语法
+- 插入模板变量（`{{ name }}`）、条件块（`{% if %}`）与循环块（`{% for %}`，含 `forloop` / 空集合 else），输出标准 Liquid 语法
 - 预览使用 liquidjs 渲染示例数据，未提供示例值的变量显示为 `[变量名]`；语法错误时给出提示
 - 可选的邮件主题预览（信封头），主题同样支持变量
 - 预览在沙箱 iframe 中渲染，样式与页面隔离、模版脚本不执行；链接一律在新标签页打开（页内锚点除外）；支持电脑 / 手机宽度切换
@@ -225,6 +225,61 @@ render(<ConditionExample />);
 
 ```
 
+- 循环块与示例数据切换
+- 用 {% for item in roles %} 渲染岗位列表，支持 forloop.index 与空集合 else；切换示例数据可在预览中对比效果
+- _TemplateEditor(@components/TemplateEditor),antd(antd)
+
+```jsx
+const { default: TemplateEditor, renderTemplate } = _TemplateEditor;
+const { Flex, Segmented, Typography } = antd;
+const { useState } = React;
+
+const variables = [
+  { name: 'user.name', label: '用户姓名' },
+  { name: 'roles', label: '岗位列表' }
+];
+
+const samples = {
+  filled: {
+    label: '有岗位',
+    data: {
+      user: { name: '李娜' },
+      roles: [
+        { name: '前端工程师', score: 92 },
+        { name: '产品经理', score: 88 }
+      ]
+    }
+  },
+  empty: { label: '空列表', data: { user: { name: '陈强' }, roles: [] } }
+};
+
+const initContent = &#96;<h2 class="email-title">岗位清单</h2>
+<p class="email-lead">{{ user.name }}，您好！</p>
+{% for item in roles %}<p class="email-text">{{ forloop.index }}. {{ item.name }}（{{ item.score }}）</p>{% else %}<p class="email-text">暂无岗位</p>{% endfor %}
+<p class="email-footer">如有疑问请回复本邮件</p>&#96;;
+
+const subject = '{{ user.name }}，您的岗位清单';
+
+const LoopExample = () => {
+  const [content, setContent] = useState(initContent);
+  const [sample, setSample] = useState('filled');
+  const { data } = samples[sample];
+  return (
+    <Flex vertical gap={12}>
+      <Flex gap={8} align="center" wrap>
+        <Typography.Text>预览示例数据：</Typography.Text>
+        <Segmented value={sample} onChange={setSample} options={Object.entries(samples).map(([value, { label }]) => ({ value, label }))} />
+      </Flex>
+      <TemplateEditor.Field value={content} onChange={setContent} variables={variables} previewData={data} subject={subject} height={320} />
+      <Typography.Text type="secondary">renderTemplate 渲染主题：{renderTemplate(subject, data)}</Typography.Text>
+    </Flex>
+  );
+};
+
+render(<LoopExample />);
+
+```
+
 ### API
 
 ### TemplateEditor.Field
@@ -240,6 +295,7 @@ render(<ConditionExample />);
 | previewData | 预览用的示例数据，按变量 `name` 取值（支持嵌套对象）；缺失的变量显示为 `[label]` | object | - |
 | subject | 邮件主题模板；传入后预览顶部展示渲染后的主题（信封头），仅 `type="html"` 生效 | string | - |
 | condition | 是否启用条件块；传对象时作为 CKEditor `templateCondition` 配置（如 `operators`、`allowElse`、`allowNesting`） | boolean \| object | `true` |
+| loop | 是否启用循环块；传对象时作为 CKEditor `templateLoop` 配置（如 `allowElse`、`allowNesting`、`defaultItem`） | boolean \| object | `true` |
 | config | 透传给 CKEditor 的额外配置，会覆盖同名默认项 | object | - |
 | readOnly | 只读模式：CKEditor 进入只读并隐藏工具栏，保留「内容 / 预览」切换，适合详情页展示模板 | boolean | false |
 | copyable | 在「内容 / 预览」切换栏右侧显示「复制」按钮，复制模板源码（`value`） | boolean | false |
@@ -249,10 +305,10 @@ render(<ConditionExample />);
 
 说明：
 
-- 没有 `variables` 时工具栏不显示「插入变量」；`condition={false}` 时不显示「条件」
-- 预览流程：`validateTemplateHtml` 校验 → `toEmailHtml` inline 邮件样式 → liquidjs 渲染（`outputEscape: 'escape'`，`{{ name | raw }}` 原样输出）→ 链接统一加 `target="_blank" rel="noopener noreferrer"` → 沙箱 iframe（不允许脚本，允许弹出新标签页）
-- 文本模式：工具栏只保留撤销、重做、插入变量、条件；条件只能是行内（块级会跨段落，转成文本后无法识别回条件块）；每个段落输出为一行，`<br>` 输出为换行，粗体等格式不进入输出；预览不做 HTML 转义，以短信气泡展示并统计字数
-- `variables` / `condition` / `config` 建议在组件外定义或 `useMemo`，避免每次渲染生成新对象
+- 没有 `variables` 时工具栏不显示「插入变量 / 循环」；`condition={false}` 时不显示「条件」；`loop={false}` 时不显示「循环」
+- 预览流程：`validateTemplateHtml` 校验 → `toEmailHtml` inline 邮件样式 → liquidjs 渲染（`outputEscape: 'escape'`，`{{ name | raw }}` 原样输出；支持 `{% for %}`）→ 链接统一加 `target="_blank" rel="noopener noreferrer"` → 沙箱 iframe（不允许脚本，允许弹出新标签页）
+- 文本模式：工具栏只保留撤销、重做、插入变量、条件、循环；条件/循环只能是行内（块级会跨段落，转成文本后无法识别回壳）；每个段落输出为一行，`<br>` 输出为换行，粗体等格式不进入输出；预览不做 HTML 转义，以短信气泡展示并统计字数
+- `variables` / `condition` / `loop` / `config` 建议在组件外定义或 `useMemo`，避免每次渲染生成新对象
 
 ### TemplateEditor（默认导出）
 
