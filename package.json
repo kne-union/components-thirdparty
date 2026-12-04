@@ -1,6 +1,6 @@
 {
   "name": "@kne-components/components-thirdparty",
-  "version": "0.1.73",
+  "version": "0.1.75",
   "description": "用于封装一些体积较大的需要使用时再加载的第三方库.",
   "scripts": {
     "init": "husky",
@@ -108,6 +108,7 @@
     "@kne/use-control-value": "^0.1.9",
     "@kne/use-ref-callback": "^0.1.2",
     "@kne/use-resize": "^0.1.1",
+    "@lottiefiles/dotlottie-web": "^0.83.2",
     "@monaco-editor/react": "^4.7.0",
     "ckeditor5": "47.4.0",
     "dayjs": "^1.11.19",
