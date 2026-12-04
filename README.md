@@ -4,14 +4,15 @@
 
 ### 概述
 
-基于 CKEditor 5 的富文本编辑器封装，面向表单与内容生产场景，提供完整工具栏、图片/表格编辑、Markdown 输出，以及 3D 模型、视频、交互组件、FormCreator 表单、邮件模版变量与行内条件等富媒体能力。
+基于 CKEditor 5 的富文本编辑器封装，面向表单与内容生产场景，提供完整工具栏、图片/表格编辑、Markdown 输出，以及 3D 模型、视频、交互组件、FormCreator 表单、邮件模版变量 / 条件 / 循环等富媒体能力。
 
 #### 主要特性
 
 - **双模式**：富文本（HTML）与 Markdown（`isMarkdown`），Markdown 下自动剔除 3D、视频、交互组件、图表、表单相关工具与配置
 - **富媒体插件**：GLB 3D 模型（`@google/model-viewer`）、HTML5 视频、LiveComponent（`LiveComponentEditor` 编辑 + `LiveComponentView` 渲染）、FormCreator（搭建器编辑 + `SchemaRenderer` 渲染）
-- **邮件模版变量**：`TemplateVariablePlugin` 支持插入 Liquid 变量（`{{ name }}` / `{{ name | raw }}`），编辑态显示 label 芯片；配合 `validateTemplateHtml` 把模版语法收敛在变量输出与 if/else 的安全范围内
+- **邮件模版变量**：`TemplateVariablePlugin` 支持插入 Liquid 变量（`{{ name }}` / `{{ name | raw }}`），编辑态显示 label 芯片；配合 `validateTemplateHtml` 把模版语法收敛在安全白名单内
 - **邮件模版条件**：`TemplateConditionPlugin` 默认插入单条件壳（真值/假值/有值/空值/等于/不等于 + 可选否则）；「编辑条件」弹窗可添加扁平且/或多谓词；可选把 if / else 切成块级（`data-template-condition-layout`）
+- **邮件模版循环**：`TemplateLoopPlugin` 插入 `{% for item in collection %}` 壳，支持空集合 else、`forloop.*`、行内/块级与嵌套
 - **统一上传**：图片、3D、视频共用 `uploadAdapter` / `preset.apis.file`，未配置 `upload` 时回退 base64
 - **预览增强**：`CKEditor.Content` 同步视频尺寸、挂载交互组件/表单/图表、3D 全屏预览（含移动端 overlay）
 - **工具栏适配**：`CKEditor.Field` 按容器宽度设置 `--ck-toolbar-dropdown-max-width`，避免「显示更多」下拉过宽
@@ -22,7 +23,7 @@
 - 需要嵌入 3D 产品模型或说明视频的营销/帮助文档
 - 需要可配置、可复用的交互区块（LiveComponent）的运营页面
 - 需要在富文本中嵌入可填写表单（FormCreator / SchemaRenderer）的场景
-- 邮件/通知等 Liquid 模版内容编写（变量与条件）
+- 邮件/通知等 Liquid 模版内容编写（变量、条件与循环）
 - 技术文档等需要 Markdown 源码编辑与输出的场景
 
 
@@ -395,7 +396,7 @@ const TOOLBAR_PRESETS = {
         ]
       },
       templateCondition: {
-        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
         allowElse: true
       }
     }
@@ -415,7 +416,7 @@ const TOOLBAR_PRESETS = {
         ]
       },
       templateCondition: {
-        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
         allowElse: true
       }
     }
@@ -744,7 +745,7 @@ render(<BaseExample />);
 ```
 
 - 邮件模版变量
-- 插入 Liquid 模版变量：编辑态显示 label 芯片，getData 输出 {{ name }} / {{ name | raw }}
+- 插入 Liquid 变量，并示例 {% for %} 列出所属团队；工具栏含 insertTemplateVariable / insertTemplateLoop
 - _CKEditor(@components/CKEditor),antd(antd)
 
 ```jsx
@@ -772,6 +773,7 @@ const EMAIL_TOOLBAR_ITEMS = [
   'link',
   'insertTable',
   'insertTemplateVariable',
+  'insertTemplateLoop',
   '|',
   'removeFormat',
   'sourceEditing'
@@ -785,7 +787,19 @@ const templateVariableConfig = {
   ]
 };
 
-const initData = &#96;<p>你好 {{ userName }}，欢迎加入 {{ companyName }}。</p><p>以下为原始 HTML：{{ rawHtml | raw }}</p>&#96;;
+const templateLoopConfig = {
+  allowElse: true,
+  allowNesting: true,
+  variables: [
+    {
+      name: 'teams',
+      label: '所属团队',
+      itemSchema: { type: 'object', properties: { name: { type: 'string', title: '团队名' } } }
+    }
+  ]
+};
+
+const initData = &#96;<p>你好 {{ userName }}，欢迎加入 {{ companyName }}。</p><p>所属团队：</p>{% for item in teams %}<p>{{ forloop.index }}. {{ item.name }}</p>{% else %}<p>待分配</p>{% endfor %}<p>以下为原始 HTML：{{ rawHtml | raw }}</p>&#96;;
 
 const BaseExample = () => {
   const [content, setContent] = useState(initData);
@@ -806,7 +820,8 @@ const BaseExample = () => {
             onChange={setContent}
             config={{
               toolbar: { items: EMAIL_TOOLBAR_ITEMS },
-              templateVariable: templateVariableConfig
+              templateVariable: templateVariableConfig,
+              templateLoop: templateLoopConfig
             }}
           />
           <Divider orientation="left">getData / onChange 原始内容</Divider>
@@ -826,7 +841,7 @@ render(<BaseExample />);
 ```
 
 - 邮件模版条件
-- 行内条件（真值/假值/有值/空值/等于/不等于 + 可选否则）。块级写在条件最外层 span 的 data-template-condition-layout 上，内部是 Liquid {% if %} / {% else %} / {% endif %}
+- 行内条件 + 权益列表循环。块级写在条件最外层 span 的 data-template-condition-layout 上；循环为 {% for item in benefits %}
 - _CKEditor(@components/CKEditor),antd(antd)
 
 ```jsx
@@ -843,13 +858,25 @@ const templateVariableConfig = {
   ]
 };
 
+const templateLoopConfig = {
+  allowElse: true,
+  allowNesting: true,
+  variables: [
+    {
+      name: 'benefits',
+      label: '权益列表',
+      itemSchema: { type: 'object', properties: { name: { type: 'string', title: '权益名' } } }
+    }
+  ]
+};
+
 const templateConditionConfig = {
-  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
   allowElse: true,
   allowNesting: true
 };
 
-const initData = &#96;<p>亲爱的{% if userName == 'VIP' %}尊贵的{{ userName }}{% else %}朋友{% endif %}，您好！</p><p>使用优惠码{% if couponCode != blank %}{{ couponCode }}可享折扣{% endif %}。</p>&#96;;
+const initData = &#96;<p>亲爱的{% if userName == 'VIP' %}尊贵的{{ userName }}{% else %}朋友{% endif %}，您好！</p><p>使用优惠码{% if couponCode != blank %}{{ couponCode }}可享折扣{% endif %}。</p><p>权益清单：</p>{% for item in benefits %}<p>{{ forloop.index }}. {{ item.name }}</p>{% else %}<p>暂无权益</p>{% endfor %}&#96;;
 
 const BaseExample = () => {
   const [content, setContent] = useState(initData);
@@ -872,7 +899,78 @@ const BaseExample = () => {
               toolbar: { items: EMAIL_TOOLBAR_ITEMS },
               style: { definitions: EMAIL_STYLE_DEFINITIONS },
               templateVariable: templateVariableConfig,
+              templateLoop: templateLoopConfig,
               templateCondition: templateConditionConfig
+            }}
+          />
+          <Divider orientation="left">getData / onChange 原始内容</Divider>
+          <Text code style={{ whiteSpace: 'pre-wrap', display: 'block' }}>
+            {content}
+          </Text>
+          <Divider orientation="left">内容预览</Divider>
+          <CKEditor.Content>{content}</CKEditor.Content>
+        </Space>
+      </Card>
+    </Flex>
+  );
+};
+
+render(<BaseExample />);
+
+```
+
+- 邮件模版循环
+- 插入 {% for item in collection %} 壳，支持空集合 else、forloop.index、行内/块级；getData 保留 data-template-loop-* 属性
+- _CKEditor(@components/CKEditor),antd(antd)
+
+```jsx
+const { default: CKEditor, EMAIL_STYLE_DEFINITIONS, EMAIL_TOOLBAR_ITEMS } = _CKEditor;
+const { Flex, Card, Space, Typography, Divider } = antd;
+const { useState } = React;
+const { Title, Paragraph, Text } = Typography;
+
+const templateVariableConfig = {
+  variables: [
+    { name: 'userName', label: '用户名' }
+  ]
+};
+
+const templateLoopConfig = {
+  allowElse: true,
+  allowNesting: true,
+  variables: [
+    {
+      name: 'roles',
+      label: '岗位列表',
+      itemSchema: { type: 'object', properties: { name: { type: 'string', title: '岗位名' } } }
+    }
+  ]
+};
+
+const initData = &#96;<p>亲爱的{{ userName }}，您的岗位如下：</p>{% for item in roles %}<p>{{ forloop.index }}. {{ item.name }}</p>{% else %}<p>暂无岗位</p>{% endfor %}&#96;;
+
+const BaseExample = () => {
+  const [content, setContent] = useState(initData);
+
+  return (
+    <Flex vertical gap={16}>
+      <Card>
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <div>
+            <Title level={4}>邮件模版循环</Title>
+            <Paragraph type="secondary">
+              工具栏「循环」按集合变量插入 <Text code>{'{% for item in collection %}'}</Text> 壳；选中后浮动条可切换空集合分支，或切成块级；要换列表请删除后重新插入。
+              <Text code>getData</Text> 在循环最外层保留 <Text code>data-template-loop-*</Text>，内部是 Liquid for / endfor。
+            </Paragraph>
+          </div>
+          <CKEditor.Field
+            value={content}
+            onChange={setContent}
+            config={{
+              toolbar: { items: EMAIL_TOOLBAR_ITEMS },
+              style: { definitions: EMAIL_STYLE_DEFINITIONS },
+              templateVariable: templateVariableConfig,
+              templateLoop: templateLoopConfig
             }}
           />
           <Divider orientation="left">getData / onChange 原始内容</Divider>
@@ -1068,7 +1166,7 @@ const BaseExample = createWithRemoteLoader({
                 toolbar: { items: modalToolbarItems },
                 templateVariable: templateVariableConfig,
                 templateCondition: {
-                  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+                  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
                   allowElse: true
                 }
               }}
@@ -1300,7 +1398,7 @@ render(<ModalExample />);
 - 工具栏：`insertTemplateCondition`（需自行加入 `config.toolbar.items`；变量列表来自 `templateVariable.variables` 或 `templateCondition.variables`）
 - 编辑态：默认行内**单条件**壳；选中后浮动条可「编辑条件」（弹窗内可添加多条扁平且/或谓词）、「否则」、以及「块级」
 - `getData` / `onChange`：条件最外层保留 `data-template-condition-*`（含 `clauses` JSON 与 `joiner`；块级为 `data-template-condition-layout="block"`），内部是 Liquid `{% if %}`，多条件如 `{% if userName == 'VIP' and couponCode != blank %}…{% else %}…{% endif %}`
-- 算子白名单与 Liquid 写法：`truthy` → `name`、`falsy` → `name == false`、`filled` → `name != blank`、`empty` → `name == blank`、`eq` → `name == 'v'`、`neq` → `name != 'v'`；扁平多条件仅支持全 `and` 或全 `or`（Liquid 无括号分组、无 elsif）；块级 then/else 可再套条件 widget（`allowNesting`）；行内不可嵌套 widget
+- 算子白名单与 Liquid 写法：`truthy` → `name`、`falsy` → `name == false`、`filled` → `name != blank`、`empty` → `name == blank`、`eq` → `name == 'v'`、`neq` → `name != 'v'`、`gt` → `name > v`、`gte` → `name >= v`、`lt` → `name < v`、`lte` → `name <= v`；数值字段（如 `forloop.length` / `itemSchema` 里 `type: number`）下拉优先给比较算子；扁平多条件仅支持全 `and` 或全 `or`（Liquid 无括号分组、无 elsif）；then/else 可再套条件或循环 widget（套条件受 `allowNesting` 控制）；行内分支只能放行内条件/循环
 - 回填：仅识别本插件规范形态的 `{% if %}`（可带 `{% # ck-layout:block %}` 前缀表示块级）；混合 `and`/`or`、filter 或其它不规范表达式不 widget 化；旧的 lodash `<% if %>` 不再识别
 
 ##### templateCondition 参数（config.templateCondition）
@@ -1308,9 +1406,9 @@ render(<ModalExample />);
 | 字段         | 说明                                                                                              | 类型    | 默认值                                           |
 | ------------ | ------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------ |
 | variables    | 可选；不传则复用 `templateVariable.variables` 作 subject 白名单                                   | array   | 同 templateVariable                              |
-| operators    | 允许的算子列表                                                                                    | array   | `['truthy','falsy','filled','empty','eq','neq']` |
+| operators    | 允许的算子列表                                                                                    | array   | `['truthy','falsy','filled','empty','eq','neq','gt','gte','lt','lte']` |
 | allowElse    | 是否允许否则分支                                                                                  | boolean | `true`                                           |
-| allowNesting | 块级条件 then/else 内是否允许再套条件；行内条件始终不可嵌套                                       | boolean | `true`                                           |
+| allowNesting | 条件 then/else 内是否允许再套条件；行内分支只能放行内条件                                         | boolean | `true`                                           |
 | allowBlock   | 是否允许把条件切换为块级；为 `false` 时浮动条隐藏「块级」，已有块级仍可切回行内（纯文本场景使用） | boolean | `true`                                           |
 | maxClauses   | 「编辑条件」弹窗最多可添加的谓词条数                                                              | number  | `5`                                              |
 | display      | 新建条件的默认展示；实例可用浮动条在行内 / 块级间切换                                             | string  | `'inline'`                                       |
@@ -1320,10 +1418,33 @@ render(<ModalExample />);
 | 名称                         | 说明                                                                                                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | findUnbalancedTemplateTags   | 扫描 `{{ }}` / `{% %}` 是否配对，返回错误或 null                                                                                                                      |
-| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% else %}` / `{% endif %}` 与块级注释，再用 liquidjs 解析配对 |
+| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% for %}` / `{% else %}` / `{% endif %}` / `{% endfor %}` 与块级注释，再用 liquidjs 解析配对 |
 | unwrapTemplateConditionSpans | 将编辑器中间态 condition span 转为 Liquid `{% if %}`                                                                                                                  |
+| unwrapTemplateLoopSpans      | 将编辑器中间态 loop span 转为 Liquid `{% for %}`                                                                                                                      |
 | buildConditionExpression     | 由 subject/operator/value 生成 Liquid 条件表达式                                                                                                                      |
 | findConditionMatches         | 在文本中找出规范形态的 if/else 匹配                                                                                                                                   |
+| findForMatches               | 在文本中找出规范形态的 for/endfor 匹配                                                                                                                                |
+
+##### 邮件模版循环（TemplateLoopPlugin）
+
+- 工具栏：`insertTemplateLoop`（需自行加入 `config.toolbar.items`；集合只来自 `templateLoop.variables`，与 `templateVariable.variables` 分开配置，对应数据须为数组）
+- 光标在循环体内时，「变量」下拉顶部列出循环内变量：按 `itemSchema` 展开的 `item.字段`（嵌套对象展开为 `item.a.b`，数组字段跳过）与 `forloop.*`；元素为标量（如 `{ type: 'string' }`）时可直接插入 `item`
+- 嵌套：循环与条件可互相嵌套（受各自 `allowNesting` 控制）；行内循环/条件里也能嵌套，但行内分支里只能放行内循环/条件，也不能切为块级；循环内的「条件」下拉同样列出 `item.*` / `forloop.*`
+- 内层循环集合：光标在循环体内时，「循环」下拉顶部列出外层 `itemSchema` 中的数组字段（如 `item.skills`），其 `items` 作为内层元素 schema；内层别名自动取 `item2`、`item3`…
+- 编辑态：默认行内循环壳；选中后浮动条可「空集合」「块级」；列表在插入时选定，要换列表请删除后重新插入
+- `getData` / `onChange`：循环最外层保留 `data-template-loop-*`（块级为 `data-template-loop-layout="block"`），内部是 Liquid `{% for item in collection %}…{% else %}…{% endfor %}`
+- 回填：识别规范 `{% for %}`（可带 `{% # ck-layout:loop-block %}`）；区间 / `limit` 等白名单外写法不 widget 化
+
+##### templateLoop 参数（config.templateLoop）
+
+| 字段         | 说明                                                                                          | 类型    | 默认值              |
+| ------------ | --------------------------------------------------------------------------------------------- | ------- | ------------------- |
+| variables    | 可遍历的列表变量（数组），`{ name, label?, itemSchema }`；`itemSchema` 为数组元素的 JSON Schema，`properties[字段].title` 作为显示名 | array   | `[]` |
+| allowElse    | 是否允许空集合分支                                                                            | boolean | `true`              |
+| allowNesting | 循环 then/else 内是否允许再套循环；行内分支只能放行内循环                                     | boolean | `true`              |
+| allowBlock   | 是否允许切换为块级；为 `false` 时浮动条隐藏「块级」                                           | boolean | `true`              |
+| defaultItem  | 新建循环的默认项别名                                                                          | string  | `'item'`            |
+| display      | 新建循环的默认展示                                                                            | string  | `'inline'`          |
 
 ##### liveComponent 参数（`config.liveComponent` / Content.liveComponent）
 
@@ -1404,7 +1525,7 @@ render(<ModalExample />);
 | useToolbarDropdownMaxWidth      | 对容器 ref 做 ResizeObserver，返回当前可用最大宽度             |
 | EMAIL_STYLE_PRESETS             | 邮件样式的**唯一声明来源**，下面几项均由它派生                 |
 | EMAIL_STYLE_DEFINITIONS         | 邮件模版 Style 预设，可直接赋给 `config.style.definitions`     |
-| EMAIL_TOOLBAR_ITEMS             | 邮件模版推荐工具栏（含模版变量、模版条件与 `style`）           |
+| EMAIL_TOOLBAR_ITEMS             | 邮件模版推荐工具栏（含模版变量、模版条件、模版循环与 `style`） |
 | EMAIL_STYLE_CSS                 | 无前缀邮件样式 CSS，可注入邮件模版外壳                         |
 | toEmailHtml                     | 兜底工具：给 class 版 HTML 补 inline style（正常流程无需调用） |
 | findUnbalancedTemplateTags      | 模版 `{{ }}` / `{% %}` 配对检查                                |
@@ -8043,29 +8164,43 @@ preset({ libs: { lodash, dayjs, _: lodash } });
 
 #### 组件概述
 
-LottiePlayer 是基于 Lottie Web 的动画播放器组件，用于播放 Adobe After Effects 导出的动画文件。该组件支持 JSON 格式的动画数据，提供了流畅的动画播放体验。
+LottiePlayer 用于播放 Lottie 动画：`.json` / 内联数据走 lottie-web，`.lottie`（dotLottie）走 `@lottiefiles/dotlottie-web`。
 
 #### 主要特性
 
-- 支持外部动画文件路径加载
-- 支持内联动画数据
+- 支持外部动画文件路径加载（`.json` / `.lottie`）
+- 支持内联动画数据（JSON）
 - 可配置循环播放
-- 支持多种渲染模式：Canvas、SVG、HTML
+- JSON 支持 Canvas、SVG、HTML 渲染；`.lottie` 使用 canvas
 - 自动播放控制
 - 资源自动清理
 - 支持自定义样式和属性
 
 #### 使用场景
 
-适用于需要展示动画效果的应用，如加载动画、交互反馈、数据可视化动画、UI 动画效果等场景。支持从 URL 加载动画文件或直接使用动画数据。
+适用于需要展示动画效果的应用，如加载动画、交互反馈、登录 Banner 叠层、UI 动画等。支持从 URL 加载 `.json` / `.lottie`，或直接传入 JSON 动画数据。
 
 
 ### 示例
 
+#### 示例样式
+
+```scss
+.lottie-upload-preview {
+  width: 100%;
+  max-width: 480px;
+  height: 320px;
+  border: 1px dashed #d9d9d9;
+  border-radius: 8px;
+  background: #fafafa;
+  overflow: hidden;
+}
+```
+
 #### 示例代码
 
-- 这里填写示例标题
-- 这里填写示例说明
+- 基础用法（内联 JSON）
+- 通过 animationData 传入 Lottie JSON 数据播放。
 - _LottiePlayer(@components/LottiePlayer),_data(@components/LottiePlayer/doc/hello_animation.json)
 
 ```jsx
@@ -8082,6 +8217,112 @@ render(<BaseExample />);
 
 ```
 
+- 本地上传调试
+- 选择本机 .json 或 .lottie 文件即时预览；.lottie 使用 format=dotlottie（blob URL 无扩展名）。
+- _LottiePlayer(@components/LottiePlayer),antd(antd)
+
+```jsx
+const { default: LottiePlayer } = _LottiePlayer;
+const { Flex, Upload, Typography, Alert } = antd;
+const { useState, useEffect } = React;
+
+const { Text } = Typography;
+
+const UploadExample = () => {
+  const [fileName, setFileName] = useState('');
+  const [format, setFormat] = useState('auto');
+  const [path, setPath] = useState('');
+  const [animationData, setAnimationData] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    return () => {
+      if (path && path.startsWith('blob:')) {
+        URL.revokeObjectURL(path);
+      }
+    };
+  }, [path]);
+
+  const clearPreview = () => {
+    setPath(prev => {
+      if (prev && prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev);
+      }
+      return '';
+    });
+    setAnimationData(null);
+    setFileName('');
+    setFormat('auto');
+    setError('');
+  };
+
+  const beforeUpload = file => {
+    setError('');
+    const name = file.name || '';
+    const isDotLottie = /\.lottie$/i.test(name);
+    const isJson = /\.json$/i.test(name) || file.type === 'application/json';
+
+    if (!isDotLottie && !isJson) {
+      setError('请选择 .json 或 .lottie 文件');
+      return Upload.LIST_IGNORE;
+    }
+
+    clearPreview();
+    setFileName(name);
+
+    if (isDotLottie) {
+      // blob URL 无扩展名，必须显式 format，否则无法走 DotLottie
+      const url = URL.createObjectURL(file);
+      setFormat('dotlottie');
+      setPath(url);
+      return false;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result || ''));
+        setFormat('json');
+        setAnimationData(data);
+      } catch (e) {
+        setError('JSON 解析失败，请确认是合法 Lottie JSON');
+      }
+    };
+    reader.onerror = () => setError('读取文件失败');
+    reader.readAsText(file);
+    return false;
+  };
+
+  return (
+    <Flex vertical gap={16}>
+      <Alert
+        type="info"
+        showIcon
+        message="本地上传调试"
+        description="选择 .json（走 animationData）或 .lottie（blob + format=dotlottie）。不会上传到服务器。"
+      />
+      <Upload accept=".json,.lottie,application/json" maxCount={1} beforeUpload={beforeUpload} onRemove={clearPreview} showUploadList>
+        <a>选择动画文件</a>
+      </Upload>
+      {error ? <Text type="danger">{error}</Text> : null}
+      {fileName ? (
+        <Text type="secondary">
+          当前：{fileName}（format={format}）
+        </Text>
+      ) : null}
+      {(path || animationData) && (
+        <div className="lottie-upload-preview">
+          <LottiePlayer key={&#96;${fileName}-${format}&#96;} path={path || undefined} animationData={animationData || undefined} format={format} loop renderer="svg" />
+        </div>
+      )}
+    </Flex>
+  );
+};
+
+render(<UploadExample />);
+
+```
+
 ### API
 
 #### API 文档
@@ -8090,31 +8331,38 @@ render(<BaseExample />);
 
 | 属性名 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
-| path | string | - | 动画文件路径（URL） |
-| animationData | object | - | 动画数据对象（JSON格式） |
+| path | string | - | 动画文件路径（URL）。支持 `.json` 与 `.lottie`（含 `?filename=*.lottie`）；本地 blob URL 无扩展名时请配合 `format` |
+| animationData | object | - | 动画数据对象（JSON 格式，仅 lottie-web） |
+| format | string | 'auto' | 强制引擎：`auto` / `json` / `dotlottie`（`lottie` 同义）。本地上传 `.lottie` 的 blob URL 须传 `dotlottie` |
 | loop | boolean | true | 是否循环播放 |
-| renderer | string | 'canvas' | 渲染模式，可选 'canvas'、'svg'、'html' |
+| renderer | string | 'canvas' | 渲染模式，可选 'canvas'、'svg'、'html'（仅对 JSON / animationData 生效；`.lottie` 固定 canvas） |
 | autoplay | boolean | true | 是否自动播放 |
 
 ##### 渲染模式说明
 
 | 渲染模式 | 说明 | 特点 |
 |----------|------|------|
-| canvas | Canvas 渲染 | 性能较好，适合复杂动画 |
-| svg | SVG 渲染 | 矢量图形，支持缩放 |
-| html | HTML 渲染 | DOM 元素渲染，适合简单动画 |
+| canvas | Canvas 渲染 | 性能较好，适合复杂动画；`.lottie` 仅支持此模式 |
+| svg | SVG 渲染 | 矢量图形，支持缩放（仅 JSON） |
+| html | HTML 渲染 | DOM 元素渲染，适合简单动画（仅 JSON） |
 
 ##### 使用示例
 
 ```javascript
-// 使用外部文件
+// JSON
 <LottiePlayer 
   path="/animations/loading.json"
   loop={true}
   renderer="svg"
 />
 
-// 使用内联数据
+// dotLottie
+<LottiePlayer 
+  path="/animations/banner.lottie"
+  loop={true}
+/>
+
+// 内联数据
 <LottiePlayer 
   animationData={animationJson}
   loop={false}
@@ -8125,7 +8373,7 @@ render(<BaseExample />);
 ##### 注意事项
 
 - path 和 animationData 必须提供其中一个
-- 动画文件必须是 Lottie 兼容的 JSON 格式
+- `.json` / `animationData` 走 lottie-web；`.lottie` 走 `@lottiefiles/dotlottie-web`（需加载 WASM）
 - 组件会自动处理动画的销毁和清理
 
 # MarkdownRender
@@ -8604,12 +8852,12 @@ render(<ViewExample />);
 
 #### 组件概述
 
-TemplateEditor 是邮件 / 通知模板编辑器，基于 CKEditor 的邮件工具栏与 Liquid 模板变量、条件插件，提供「编辑 / 预览」两种模式：编辑时可插入变量与条件块，预览时用示例数据渲染出真实邮件效果，并可切换电脑、手机宽度。
+TemplateEditor 是邮件 / 通知模板编辑器，基于 CKEditor 的邮件工具栏与 Liquid 模板变量、条件、循环插件，提供「编辑 / 预览」两种模式：编辑时可插入变量、条件块与循环块，预览时用示例数据渲染出真实邮件效果，并可切换电脑、手机宽度。
 
 #### 主要特性
 
 - 邮件专用工具栏与样式预设（标题、按钮、提示条、页脚等），预览时自动 inline 样式，贴近邮件客户端效果
-- 插入模板变量（`{{ name }}`）与条件块（`{% if %}`），输出标准 Liquid 语法
+- 插入模板变量（`{{ name }}`）、条件块（`{% if %}`）与循环块（`{% for %}`，含 `forloop` / 空集合 else），输出标准 Liquid 语法
 - 预览使用 liquidjs 渲染示例数据，未提供示例值的变量显示为 `[变量名]`；语法错误时给出提示
 - 可选的邮件主题预览（信封头），主题同样支持变量
 - 预览在沙箱 iframe 中渲染，样式与页面隔离、模版脚本不执行；链接一律在新标签页打开（页内锚点除外）；支持电脑 / 手机宽度切换
@@ -8626,7 +8874,7 @@ TemplateEditor 是邮件 / 通知模板编辑器，基于 CKEditor 的邮件工�
 #### 示例代码
 
 - 基础用法
-- 使用 TemplateEditor.Field 编辑 AI 面试邀请邮件：工具栏可插入变量，切换到预览后用 previewData 渲染正文与 subject 主题，并可切换电脑 / 手机宽度
+- 使用 TemplateEditor.Field 编辑 AI 面试邀请邮件：工具栏可插入变量与循环，正文含准备清单 {% for %}；切换到预览后用 previewData 渲染正文与 subject 主题，并可切换电脑 / 手机宽度
 - _TemplateEditor(@components/TemplateEditor)
 
 ```jsx
@@ -8640,17 +8888,33 @@ const variables = [
   { name: 'interviewLink', label: '面试链接' }
 ];
 
+const loopVariables = [
+  {
+    name: 'checklist',
+    label: '准备清单',
+    itemSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', title: '准备项' }
+      }
+    }
+  }
+];
+
 const previewData = {
   candidateName: '王芳',
   jobTitle: '高级前端工程师',
   interviewTime: '2026-11-05 14:00',
-  interviewLink: 'https://interview.example.com/room/8F3K2'
+  interviewLink: 'https://interview.example.com/room/8F3K2',
+  checklist: [{ name: '检查摄像头与麦克风' }, { name: '准备安静的网络环境' }, { name: '提前 10 分钟进入面试间' }]
 };
 
 const initContent = &#96;<h2 class="email-title">AI 面试邀请</h2>
 <p class="email-lead">{{ candidateName }}，您好！</p>
 <p class="email-text">感谢您投递 <strong>{{ jobTitle }}</strong> 岗位，诚邀您参加 AI 视频面试。</p>
 <p class="email-tip">面试时间：{{ interviewTime }}，请提前 10 分钟进入面试间并检查摄像头与麦克风。</p>
+<p class="email-text">面试前请确认：</p>
+{% for item in checklist %}<p class="email-text">{{ forloop.index }}. {{ item.name }}</p>{% else %}<p class="email-text">暂无额外准备项</p>{% endfor %}
 <p class="email-text"><a href="{{ interviewLink }}"><span class="email-btn">进入面试间</span></a></p>
 <p class="email-footer">此邮件由系统自动发送，请勿直接回复。</p>&#96;;
 
@@ -8661,6 +8925,7 @@ const BaseExample = () => {
       value={content}
       onChange={setContent}
       variables={variables}
+      loopVariables={loopVariables}
       previewData={previewData}
       subject="【面试邀请】{{ candidateName }}，邀请您参加{{ jobTitle }}岗位 AI 面试"
     />
@@ -8672,7 +8937,7 @@ render(<BaseExample />);
 ```
 
 - 在Form中使用
-- 作为 FormInfo 表单字段编辑入职通知模板，支持 name、label、rule 校验；condition={false} 关闭条件块，height 控制编辑区高度
+- 作为 FormInfo 表单字段编辑入职通知模板，支持 name、label、rule 校验；condition={false} 关闭条件块，仍可循环列出携带材料；height 控制编辑区高度
 - _TemplateEditor(@components/TemplateEditor),antd(antd),remoteLoader(@kne/remote-loader)
 
 ```jsx
@@ -8686,10 +8951,24 @@ const variables = [
   { name: 'entryDate', label: '入职日期' }
 ];
 
+const loopVariables = [
+  {
+    name: 'materials',
+    label: '携带材料',
+    itemSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', title: '材料名' }
+      }
+    }
+  }
+];
+
 const initData = {
   name: '入职欢迎通知',
   content: &#96;<p class="email-lead">{{ employeeName }}，欢迎加入{{ department }}！</p>
-<p class="email-text">您的入职日期为 {{ entryDate }}，请携带身份证、学历证书原件到前台办理入职手续。</p>
+<p class="email-text">您的入职日期为 {{ entryDate }}，请携带以下材料到前台办理入职手续：</p>
+{% for item in materials %}<p class="email-text">{{ forloop.index }}. {{ item.name }}</p>{% else %}<p class="email-text">请按 HR 另行通知准备材料</p>{% endfor %}
 <p class="email-footer">人力资源部</p>&#96;
 };
 
@@ -8714,13 +8993,19 @@ const FormExample = createWithRemoteLoader({
             label="模板内容"
             rule="REQ"
             variables={variables}
+            loopVariables={loopVariables}
             condition={false}
             height={280}
-            previewData={{ employeeName: '张伟', department: '技术部', entryDate: '2026-11-16' }}
+            previewData={{
+              employeeName: '张伟',
+              department: '技术部',
+              entryDate: '2026-11-16',
+              materials: [{ name: '身份证原件' }, { name: '学历证书原件' }, { name: '一寸白底照片' }]
+            }}
           />
         ]}
       />
-      <Typography.Paragraph type="secondary">本示例关闭了条件块（condition=false），提交后在控制台查看表单数据。</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">本示例关闭了条件块（condition=false），仍可插入循环；提交后在控制台查看表单数据。</Typography.Paragraph>
       <SubmitButton>保存模板</SubmitButton>
     </Form>
   );
@@ -8731,7 +9016,7 @@ render(<FormExample />);
 ```
 
 - 文本模式（短信）
-- type="text" 时仍用 CKEditor 插入变量与行内条件，但 value / onChange 是纯文本（每行一段、丢弃格式），预览以短信气泡展示渲染结果与字数；contactPhone 未提供示例值，预览中以 [联系电话] 占位
+- type="text" 时仍用 CKEditor 插入变量、行内条件与循环，但 value / onChange 是纯文本（每行一段、丢弃格式），预览以短信气泡展示渲染结果与字数；contactPhone 未提供示例值，预览中以 [联系电话] 占位
 - _TemplateEditor(@components/TemplateEditor),antd(antd)
 
 ```jsx
@@ -8746,20 +9031,35 @@ const variables = [
   { name: 'contactPhone', label: '联系电话' }
 ];
 
+const loopVariables = [
+  {
+    name: 'tips',
+    label: '温馨提示',
+    itemSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', title: '提示文案' }
+      }
+    }
+  }
+];
+
 const previewData = {
   candidateName: '王芳',
   interviewTime: '11月5日 14:00',
-  shortLink: 'https://s.example.com/8F3K2'
+  shortLink: 'https://s.example.com/8F3K2',
+  tips: [{ name: '保持网络畅通' }, { name: '提前调试设备' }]
 };
 
 const initContent = &#96;【AI面试】{{ candidateName }}您好，您的AI视频面试安排在{{ interviewTime }}，请点击 {{ shortLink }} 进入。
+温馨提示：{% for item in tips %}{{ forloop.index }}.{{ item.name }} {% else %}无{% endfor %}
 {% if contactPhone != blank %}如有疑问请致电{{ contactPhone }}。{% else %}如有疑问请回复本短信。{% endif %}&#96;;
 
 const SmsExample = () => {
   const [content, setContent] = useState(initContent);
   return (
     <Flex vertical gap={12}>
-      <TemplateEditor.Field type="text" value={content} onChange={setContent} variables={variables} previewData={previewData} />
+      <TemplateEditor.Field type="text" value={content} onChange={setContent} variables={variables} loopVariables={loopVariables} previewData={previewData} />
       <Typography.Text type="secondary">onChange 输出的纯文本：</Typography.Text>
       <Typography.Paragraph code style={{ whiteSpace: 'pre-wrap' }}>
         {content}
@@ -8773,7 +9073,7 @@ render(<SmsExample />);
 ```
 
 - 条件块与示例数据切换
-- 通过 condition 配置条件算子，正文按会员等级、优惠码是否为空输出不同内容；切换示例数据可在预览中对比效果，并演示 renderTemplate 渲染主题
+- 通过 condition 配置条件算子，并用 {% for %} 列出赠品；切换 VIP/普通示例数据可在预览中对比条件与循环效果，并演示 renderTemplate 渲染主题
 - _TemplateEditor(@components/TemplateEditor),antd(antd)
 
 ```jsx
@@ -8787,20 +9087,45 @@ const variables = [
   { name: 'couponCode', label: '优惠码' }
 ];
 
+const loopVariables = [
+  {
+    name: 'gifts',
+    label: '赠品列表',
+    itemSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', title: '赠品名' }
+      }
+    }
+  }
+];
+
 const condition = {
-  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
   allowElse: true,
   allowNesting: true
 };
 
 const samples = {
-  vip: { label: 'VIP 会员', data: { user: { name: '李娜', level: 'VIP' }, couponCode: 'VIP2026' } },
-  normal: { label: '普通会员', data: { user: { name: '陈强', level: '普通' }, couponCode: '' } }
+  vip: {
+    label: 'VIP 会员',
+    data: {
+      user: { name: '李娜', level: 'VIP' },
+      couponCode: 'VIP2026',
+      gifts: [{ name: '限定帆布袋' }, { name: '会员积分 x200' }]
+    }
+  },
+  normal: {
+    label: '普通会员',
+    data: { user: { name: '陈强', level: '普通' }, couponCode: '', gifts: [] }
+  }
 };
 
 const initContent = &#96;<h2 class="email-title">双十一会员专享</h2>
 <p class="email-lead">{% if user.level == 'VIP' %}尊敬的 VIP 会员 {{ user.name }}{% else %}亲爱的 {{ user.name }}{% endif %}，您好！</p>
 <p class="email-text">{% if couponCode != blank %}您的专属优惠码 {{ couponCode }} 已到账，下单立减 200 元。{% else %}升级 VIP 即可领取专属优惠码。{% endif %}</p>
+<p class="email-text">赠品清单：</p>
+{% for item in gifts %}<p class="email-text">{{ forloop.index }}. {{ item.name }}</p>{% else %}<p class="email-text">暂无赠品，升级 VIP 可解锁</p>{% endfor %}
 <p class="email-footer">活动时间：2026-11-01 至 2026-11-11</p>&#96;;
 
 const subject = '{{ user.name }}，您的双十一专属福利已送达';
@@ -8815,13 +9140,91 @@ const ConditionExample = () => {
         <Typography.Text>预览示例数据：</Typography.Text>
         <Segmented value={sample} onChange={setSample} options={Object.entries(samples).map(([value, { label }]) => ({ value, label }))} />
       </Flex>
-      <TemplateEditor.Field value={content} onChange={setContent} variables={variables} condition={condition} previewData={data} subject={subject} height={320} />
+      <TemplateEditor.Field value={content} onChange={setContent} variables={variables} loopVariables={loopVariables} condition={condition} previewData={data} subject={subject} height={320} />
       <Typography.Text type="secondary">renderTemplate 渲染主题：{renderTemplate(subject, data)}</Typography.Text>
     </Flex>
   );
 };
 
 render(<ConditionExample />);
+
+```
+
+- 循环块与示例数据切换
+- 用 {% for item in roles %} 渲染岗位列表，支持 forloop.index 与空集合 else；切换示例数据可在预览中对比效果
+- _TemplateEditor(@components/TemplateEditor),antd(antd)
+
+```jsx
+const { default: TemplateEditor, renderTemplate } = _TemplateEditor;
+const { Flex, Segmented, Typography } = antd;
+const { useState } = React;
+
+const variables = [
+  { name: 'user.name', label: '用户姓名' }
+];
+
+const loopVariables = [
+  {
+    name: 'roles',
+    label: '岗位列表',
+    itemSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', title: '岗位名' },
+        score: { type: 'number', title: '匹配分' },
+        skills: {
+          type: 'array',
+          title: '技能要求',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', title: '技能' }
+            }
+          }
+        }
+      }
+    }
+  }
+];
+
+const samples = {
+  filled: {
+    label: '有岗位',
+    data: {
+      user: { name: '李娜' },
+      roles: [
+        { name: '前端工程师', score: 92, skills: [{ name: 'React' }, { name: 'TypeScript' }] },
+        { name: '产品经理', score: 88, skills: [{ name: '需求分析' }] }
+      ]
+    }
+  },
+  empty: { label: '空列表', data: { user: { name: '陈强' }, roles: [] } }
+};
+
+const initContent = &#96;<h2 class="email-title">岗位清单</h2>
+<p class="email-lead">{{ user.name }}，您好！</p>
+{% for item in roles %}<p class="email-text">{{ forloop.index }}. {{ item.name }}（{{ item.score }}）技能：{% for item2 in item.skills %}{{ item2.name }}{% if forloop.last == false %}、{% endif %}{% endfor %}</p>{% else %}<p class="email-text">暂无岗位</p>{% endfor %}
+<p class="email-footer">如有疑问请回复本邮件</p>&#96;;
+
+const subject = '{{ user.name }}，您的岗位清单';
+
+const LoopExample = () => {
+  const [content, setContent] = useState(initContent);
+  const [sample, setSample] = useState('filled');
+  const { data } = samples[sample];
+  return (
+    <Flex vertical gap={12}>
+      <Flex gap={8} align="center" wrap>
+        <Typography.Text>预览示例数据：</Typography.Text>
+        <Segmented value={sample} onChange={setSample} options={Object.entries(samples).map(([value, { label }]) => ({ value, label }))} />
+      </Flex>
+      <TemplateEditor.Field value={content} onChange={setContent} variables={variables} loopVariables={loopVariables} previewData={data} subject={subject} height={320} />
+      <Typography.Text type="secondary">renderTemplate 渲染主题：{renderTemplate(subject, data)}</Typography.Text>
+    </Flex>
+  );
+};
+
+render(<LoopExample />);
 
 ```
 
@@ -8836,10 +9239,12 @@ render(<ConditionExample />);
 | type | 模板类型：`html` 富文本邮件；`text` 纯文本（短信等），编辑器内仍可插入变量与行内条件，但 `value` / `onChange` 为纯文本 | `'html'` \| `'text'` | `'html'` |
 | value | 模板内容（Liquid 语法）；`type="html"` 为 HTML，`type="text"` 为纯文本 | string | - |
 | onChange | 内容变化回调 | function(value: string) | - |
-| variables | 可插入的模板变量，`name` 支持 `a.b` 路径 | `{ name: string, label?: string }[]` | `[]` |
+| variables | 可插入的普通模板变量（标量），`name` 支持 `a.b` 路径 | `{ name: string, label?: string }[]` | `[]` |
+| loopVariables | 循环可遍历的列表变量，与 `variables` 分开传，对应数据必须是数组；`itemSchema` 为数组元素的 JSON Schema，光标在循环体内时「变量」下拉会按它列出 `item.字段`（`title` 为显示名）及 `forloop.*`；`itemSchema` 里的数组字段（如 `item.skills`）可在循环体内作为内层循环的集合，内层别名自动取 `item2`… | `{ name: string, label?: string, itemSchema: JSONSchema }[]` | `[]` |
 | previewData | 预览用的示例数据，按变量 `name` 取值（支持嵌套对象）；缺失的变量显示为 `[label]` | object | - |
 | subject | 邮件主题模板；传入后预览顶部展示渲染后的主题（信封头），仅 `type="html"` 生效 | string | - |
 | condition | 是否启用条件块；传对象时作为 CKEditor `templateCondition` 配置（如 `operators`、`allowElse`、`allowNesting`） | boolean \| object | `true` |
+| loop | 是否启用循环块；传对象时作为 CKEditor `templateLoop` 配置（如 `allowElse`、`allowNesting`、`defaultItem`） | boolean \| object | `true` |
 | config | 透传给 CKEditor 的额外配置，会覆盖同名默认项 | object | - |
 | readOnly | 只读模式：CKEditor 进入只读并隐藏工具栏，保留「内容 / 预览」切换，适合详情页展示模板 | boolean | false |
 | copyable | 在「内容 / 预览」切换栏右侧显示「复制」按钮，复制模板源码（`value`） | boolean | false |
@@ -8849,10 +9254,10 @@ render(<ConditionExample />);
 
 说明：
 
-- 没有 `variables` 时工具栏不显示「插入变量」；`condition={false}` 时不显示「条件」
-- 预览流程：`validateTemplateHtml` 校验 → `toEmailHtml` inline 邮件样式 → liquidjs 渲染（`outputEscape: 'escape'`，`{{ name | raw }}` 原样输出）→ 链接统一加 `target="_blank" rel="noopener noreferrer"` → 沙箱 iframe（不允许脚本，允许弹出新标签页）
-- 文本模式：工具栏只保留撤销、重做、插入变量、条件；条件只能是行内（块级会跨段落，转成文本后无法识别回条件块）；每个段落输出为一行，`<br>` 输出为换行，粗体等格式不进入输出；预览不做 HTML 转义，以短信气泡展示并统计字数
-- `variables` / `condition` / `config` 建议在组件外定义或 `useMemo`，避免每次渲染生成新对象
+- 没有 `variables` 时工具栏不显示「插入变量」，没有 `loopVariables` 时不显示「循环」；`condition={false}` 时不显示「条件」；`loop={false}` 时不显示「循环」
+- 预览流程：`validateTemplateHtml` 校验 → `toEmailHtml` inline 邮件样式 → liquidjs 渲染（`outputEscape: 'escape'`，`{{ name | raw }}` 原样输出；支持 `{% for %}`）→ 链接统一加 `target="_blank" rel="noopener noreferrer"` → 沙箱 iframe（不允许脚本，允许弹出新标签页）
+- 文本模式：工具栏只保留撤销、重做、插入变量、条件、循环；条件/循环只能是行内（块级会跨段落，转成文本后无法识别回壳）；每个段落输出为一行，`<br>` 输出为换行，粗体等格式不进入输出；预览不做 HTML 转义，以短信气泡展示并统计字数
+- `variables` / `loopVariables` / `condition` / `loop` / `config` 建议在组件外定义或 `useMemo`，避免每次渲染生成新对象
 
 #### TemplateEditor（默认导出）
 
