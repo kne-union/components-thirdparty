@@ -1173,6 +1173,8 @@ html.ck-model3d-overlay-open {
   border: 1px solid #d3adf7;
   border-radius: 6px;
   background: #f9f0ff;
+  /* 中间 then/else 透明，透出此外壳底；压过 nested-editable 聚焦白底 */
+  --ck-color-widget-editable-focus-background: transparent;
   line-height: 1.6;
   gap: 2px;
 }
@@ -1229,9 +1231,17 @@ html.ck-model3d-overlay-open {
   padding: 0 10px;
   border: 1px dashed #b37feb;
   border-radius: 4px;
-  background: #fff;
+  background: transparent;
+  background-color: transparent;
   vertical-align: baseline;
   cursor: text;
+
+  /* 压过 CKEditor nested-editable 聚焦时的白底 */
+  &.ck-editor__nested-editable_focused,
+  &:focus {
+    background: transparent;
+    background-color: transparent;
+  }
 }
 
 .ck-editor__editable span.ck-template-condition > .ck-template-condition__then.ck-placeholder::before,
@@ -1292,6 +1302,8 @@ html.ck-model3d-overlay-open {
   border: 1px solid #d3adf7;
   border-radius: 6px;
   background: #f9f0ff;
+  /* 中间 then/else 透明，透出此外壳底；压过 nested-editable 聚焦白底 */
+  --ck-color-widget-editable-focus-background: transparent;
   line-height: 1.6;
   gap: 4px;
 }
@@ -1347,8 +1359,15 @@ html.ck-model3d-overlay-open {
   padding: 4px 10px;
   border: 1px dashed #b37feb;
   border-radius: 4px;
-  background: #fff;
+  background: transparent;
+  background-color: transparent;
   cursor: text;
+
+  &.ck-editor__nested-editable_focused,
+  &:focus {
+    background: transparent;
+    background-color: transparent;
+  }
 }
 
 .ck-editor__editable div.ck-template-condition > .ck-template-condition__else-sep {
