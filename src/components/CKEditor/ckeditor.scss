@@ -1161,7 +1161,9 @@ html.ck-model3d-overlay-open {
 }
 
 /* 邮件模版条件：编辑态描边壳；内容预览（.ck.ck-content）不展示条件区域颜色 */
+/* 外壳淡紫；JS 按 then/else 虚线框写入 --ck-condition-shell-fill（evenodd 圆角洞）透出下层 */
 .ck-editor__editable span.ck-template-condition {
+  position: relative;
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1172,11 +1174,29 @@ html.ck-model3d-overlay-open {
   box-sizing: border-box;
   border: 1px solid #d3adf7;
   border-radius: 6px;
-  background: #f9f0ff;
-  /* 中间 then/else 透明，透出此外壳底；压过 nested-editable 聚焦白底 */
+  background: transparent;
+  /* 压过 nested-editable 聚焦白底 */
   --ck-color-widget-editable-focus-background: transparent;
   line-height: 1.6;
   gap: 2px;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--ck-condition-shell-fill, #f9f0ff) center / 100% 100% no-repeat;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  > .ck-template-condition__badge,
+  > .ck-template-condition__then,
+  > .ck-template-condition__else,
+  > .ck-template-condition__else-sep {
+    position: relative;
+    z-index: 1;
+  }
 }
 
 .ck-editor__editable span.ck-template-condition > .ck-template-condition__badge {
@@ -1292,6 +1312,7 @@ html.ck-model3d-overlay-open {
 }
 
 .ck-editor__editable div.ck-template-condition {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1301,11 +1322,29 @@ html.ck-model3d-overlay-open {
   box-sizing: border-box;
   border: 1px solid #d3adf7;
   border-radius: 6px;
-  background: #f9f0ff;
-  /* 中间 then/else 透明，透出此外壳底；压过 nested-editable 聚焦白底 */
+  background: transparent;
+  /* 压过 nested-editable 聚焦白底 */
   --ck-color-widget-editable-focus-background: transparent;
   line-height: 1.6;
   gap: 4px;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--ck-condition-shell-fill, #f9f0ff) center / 100% 100% no-repeat;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  > .ck-template-condition__badge,
+  > .ck-template-condition__then,
+  > .ck-template-condition__else,
+  > .ck-template-condition__else-sep {
+    position: relative;
+    z-index: 1;
+  }
 }
 
 .ck-editor__editable div.ck-template-condition > .ck-template-condition__badge {

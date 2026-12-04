@@ -94,6 +94,72 @@ const getConditionSettings = editor =>
 
 const INLINE_BRANCH_MODELS = [TEMPLATE_CONDITION_THEN_MODEL, TEMPLATE_CONDITION_ELSE_MODEL, TEMPLATE_LOOP_THEN_MODEL, TEMPLATE_LOOP_ELSE_MODEL];
 
+/** 条件壳淡紫底；then/else 虚线框内挖圆角洞，透出下层 */
+const CONDITION_SHELL_FILL = '#f9f0ff';
+const CONDITION_SHELL_HOLE_RADIUS = 4;
+
+const roundedRectPath = (x, y, w, h, r) => {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  if (radius <= 0) {
+    return `M${x},${y}h${w}v${h}h${-w}z`;
+  }
+  return `M${x + radius},${y}h${w - 2 * radius}a${radius},${radius} 0 0 1 ${radius},${radius}v${h - 2 * radius}a${radius},${radius} 0 0 1 ${-radius},${radius}h${-(
+    w - 2 * radius
+  )}a${radius},${radius} 0 0 1 ${-radius},${-radius}v${-(h - 2 * radius)}a${radius},${radius} 0 0 1 ${radius},${-radius}z`;
+};
+
+const buildConditionShellFill = (width, height, holes) => {
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  const validHoles = holes.filter(hole => hole.w > 0.5 && hole.h > 0.5);
+  const holePaths = validHoles.map(hole => roundedRectPath(hole.x, hole.y, hole.w, hole.h, CONDITION_SHELL_HOLE_RADIUS)).join('');
+  const d = `M0,0H${w}V${h}H0Z${holePaths}`;
+  // 洞内不全透明：叠 0.4 白，仍能透出下层底色
+  const holeFills = validHoles
+    .map(hole => {
+      const x = hole.x.toFixed(2);
+      const y = hole.y.toFixed(2);
+      const hw = hole.w.toFixed(2);
+      const hh = hole.h.toFixed(2);
+      return `<rect x="${x}" y="${y}" width="${hw}" height="${hh}" rx="${CONDITION_SHELL_HOLE_RADIUS}" fill="rgba(255,255,255,0.4)"/>`;
+    })
+    .join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><path fill="${CONDITION_SHELL_FILL}" fill-rule="evenodd" d="${d}"/>${holeFills}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+};
+
+const syncConditionShellHoles = shell => {
+  if (!shell?.isConnected) {
+    return;
+  }
+  const width = shell.clientWidth;
+  const height = shell.clientHeight;
+  if (width < 1 || height < 1) {
+    return;
+  }
+  const shellRect = shell.getBoundingClientRect();
+  const style = getComputedStyle(shell);
+  const borderLeft = parseFloat(style.borderLeftWidth) || 0;
+  const borderTop = parseFloat(style.borderTopWidth) || 0;
+  const toHole = el => {
+    if (!el) {
+      return null;
+    }
+    const rect = el.getBoundingClientRect();
+    return {
+      x: rect.left - shellRect.left - borderLeft,
+      y: rect.top - shellRect.top - borderTop,
+      w: rect.width,
+      h: rect.height
+    };
+  };
+  const holes = [
+    toHole(shell.querySelector(':scope > .ck-template-condition__then')),
+    toHole(shell.querySelector(':scope > .ck-template-condition__else'))
+  ].filter(Boolean);
+  shell.style.setProperty('--ck-condition-shell-fill', buildConditionShellFill(width, height, holes));
+};
+
 /** 外层循环的 item.* / forloop.*（内层优先），可作为条件判断字段 */
 const getLoopScopedSubjects = (editor, node) =>
   buildNestedScopedVariables(node, {
@@ -761,6 +827,54 @@ class TemplateConditionEditing extends Plugin {
     this._patchGetData();
     this._registerPostFixer();
     this._registerInlineObjectMatchers();
+    this._registerShellHoleSync();
+  }
+
+  destroy() {
+    if (this._shellHoleRaf) {
+      cancelAnimationFrame(this._shellHoleRaf);
+      this._shellHoleRaf = null;
+    }
+    this._shellHoleRo?.disconnect();
+    this._shellHoleRo = null;
+    return super.destroy();
+  }
+
+  _registerShellHoleSync() {
+    const editor = this.editor;
+    const schedule = () => {
+      if (this._shellHoleRaf) {
+        return;
+      }
+      this._shellHoleRaf = requestAnimationFrame(() => {
+        this._shellHoleRaf = null;
+        const editable = editor.ui?.view?.editable?.element;
+        if (!editable) {
+          return;
+        }
+        editable.querySelectorAll(`.${TEMPLATE_CONDITION_CLASS}`).forEach(shell => {
+          this._shellHoleRo?.observe(shell);
+          syncConditionShellHoles(shell);
+        });
+      });
+    };
+
+    this._shellHoleRo = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    this.listenTo(editor.editing.view, 'render', schedule);
+
+    const observeEditable = () => {
+      const editable = editor.ui?.view?.editable?.element;
+      if (editable) {
+        this._shellHoleRo?.observe(editable);
+        schedule();
+      }
+    };
+
+    if (editor.ui?.view?.editable?.element) {
+      observeEditable();
+    } else {
+      editor.on('ready', observeEditable);
+    }
   }
 
   _defineSchema() {
