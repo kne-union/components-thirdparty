@@ -2,8 +2,8 @@
   "isFull": false,
   "list": [
     {
-      "title": "这里填写示例标题",
-      "description": "这里填写示例说明",
+      "title": "基础用法（内联 JSON）",
+      "description": "通过 animationData 传入 Lottie JSON 数据播放。",
       "code": "./base.js",
       "scope": [
         {
@@ -13,6 +13,21 @@
         {
           "name": "_data",
           "packageName": "@components/LottiePlayer/doc/hello_animation.json"
+        }
+      ]
+    },
+    {
+      "title": "本地上传调试",
+      "description": "选择本机 .json 或 .lottie 文件即时预览；.lottie 使用 format=dotlottie（blob URL 无扩展名）。",
+      "code": "./upload.js",
+      "scope": [
+        {
+          "name": "_LottiePlayer",
+          "packageName": "@components/LottiePlayer"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
         }
       ]
     }

@@ -11,13 +11,25 @@ const templateVariableConfig = {
   ]
 };
 
+const templateLoopConfig = {
+  allowElse: true,
+  allowNesting: true,
+  variables: [
+    {
+      name: 'benefits',
+      label: '权益列表',
+      itemSchema: { type: 'object', properties: { name: { type: 'string', title: '权益名' } } }
+    }
+  ]
+};
+
 const templateConditionConfig = {
-  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
   allowElse: true,
   allowNesting: true
 };
 
-const initData = `<p>亲爱的{% if userName == 'VIP' %}尊贵的{{ userName }}{% else %}朋友{% endif %}，您好！</p><p>使用优惠码{% if couponCode != blank %}{{ couponCode }}可享折扣{% endif %}。</p>`;
+const initData = `<p>亲爱的{% if userName == 'VIP' %}尊贵的{{ userName }}{% else %}朋友{% endif %}，您好！</p><p>使用优惠码{% if couponCode != blank %}{{ couponCode }}可享折扣{% endif %}。</p><p>权益清单：</p>{% for item in benefits %}<p>{{ forloop.index }}. {{ item.name }}</p>{% else %}<p>暂无权益</p>{% endfor %}`;
 
 const BaseExample = () => {
   const [content, setContent] = useState(initData);
@@ -40,6 +52,7 @@ const BaseExample = () => {
               toolbar: { items: EMAIL_TOOLBAR_ITEMS },
               style: { definitions: EMAIL_STYLE_DEFINITIONS },
               templateVariable: templateVariableConfig,
+              templateLoop: templateLoopConfig,
               templateCondition: templateConditionConfig
             }}
           />

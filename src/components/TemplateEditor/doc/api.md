@@ -7,10 +7,12 @@
 | type | 模板类型：`html` 富文本邮件；`text` 纯文本（短信等），编辑器内仍可插入变量与行内条件，但 `value` / `onChange` 为纯文本 | `'html'` \| `'text'` | `'html'` |
 | value | 模板内容（Liquid 语法）；`type="html"` 为 HTML，`type="text"` 为纯文本 | string | - |
 | onChange | 内容变化回调 | function(value: string) | - |
-| variables | 可插入的模板变量，`name` 支持 `a.b` 路径 | `{ name: string, label?: string }[]` | `[]` |
+| variables | 可插入的普通模板变量（标量），`name` 支持 `a.b` 路径 | `{ name: string, label?: string }[]` | `[]` |
+| loopVariables | 循环可遍历的列表变量，与 `variables` 分开传，对应数据必须是数组；`itemSchema` 为数组元素的 JSON Schema，光标在循环体内时「变量」下拉会按它列出 `item.字段`（`title` 为显示名）及 `forloop.*`；`itemSchema` 里的数组字段（如 `item.skills`）可在循环体内作为内层循环的集合，内层别名自动取 `item2`… | `{ name: string, label?: string, itemSchema: JSONSchema }[]` | `[]` |
 | previewData | 预览用的示例数据，按变量 `name` 取值（支持嵌套对象）；缺失的变量显示为 `[label]` | object | - |
 | subject | 邮件主题模板；传入后预览顶部展示渲染后的主题（信封头），仅 `type="html"` 生效 | string | - |
 | condition | 是否启用条件块；传对象时作为 CKEditor `templateCondition` 配置（如 `operators`、`allowElse`、`allowNesting`） | boolean \| object | `true` |
+| loop | 是否启用循环块；传对象时作为 CKEditor `templateLoop` 配置（如 `allowElse`、`allowNesting`、`defaultItem`） | boolean \| object | `true` |
 | config | 透传给 CKEditor 的额外配置，会覆盖同名默认项 | object | - |
 | readOnly | 只读模式：CKEditor 进入只读并隐藏工具栏，保留「内容 / 预览」切换，适合详情页展示模板 | boolean | false |
 | copyable | 在「内容 / 预览」切换栏右侧显示「复制」按钮，复制模板源码（`value`） | boolean | false |
@@ -20,10 +22,10 @@
 
 说明：
 
-- 没有 `variables` 时工具栏不显示「插入变量」；`condition={false}` 时不显示「条件」
-- 预览流程：`validateTemplateHtml` 校验 → `toEmailHtml` inline 邮件样式 → liquidjs 渲染（`outputEscape: 'escape'`，`{{ name | raw }}` 原样输出）→ 链接统一加 `target="_blank" rel="noopener noreferrer"` → 沙箱 iframe（不允许脚本，允许弹出新标签页）
-- 文本模式：工具栏只保留撤销、重做、插入变量、条件；条件只能是行内（块级会跨段落，转成文本后无法识别回条件块）；每个段落输出为一行，`<br>` 输出为换行，粗体等格式不进入输出；预览不做 HTML 转义，以短信气泡展示并统计字数
-- `variables` / `condition` / `config` 建议在组件外定义或 `useMemo`，避免每次渲染生成新对象
+- 没有 `variables` 时工具栏不显示「插入变量」，没有 `loopVariables` 时不显示「循环」；`condition={false}` 时不显示「条件」；`loop={false}` 时不显示「循环」
+- 预览流程：`validateTemplateHtml` 校验 → `toEmailHtml` inline 邮件样式 → liquidjs 渲染（`outputEscape: 'escape'`，`{{ name | raw }}` 原样输出；支持 `{% for %}`）→ 链接统一加 `target="_blank" rel="noopener noreferrer"` → 沙箱 iframe（不允许脚本，允许弹出新标签页）
+- 文本模式：工具栏只保留撤销、重做、插入变量、条件、循环；条件/循环只能是行内（块级会跨段落，转成文本后无法识别回壳）；每个段落输出为一行，`<br>` 输出为换行，粗体等格式不进入输出；预览不做 HTML 转义，以短信气泡展示并统计字数
+- `variables` / `loopVariables` / `condition` / `loop` / `config` 建议在组件外定义或 `useMemo`，避免每次渲染生成新对象
 
 ### TemplateEditor（默认导出）
 

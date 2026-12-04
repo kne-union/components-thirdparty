@@ -4,7 +4,8 @@ import { useMemo, useRef, useState } from 'react';
 import { createWithRemoteLoader } from '@kne/remote-loader';
 import { useIntl } from '@kne/react-intl';
 import { useIsMobile } from '@kne/responsive-utils';
-import { htmlToText, renderTemplate, textToHtml, validateTemplateHtml } from '@kne/message-template';
+import { decodeLiquidTagEntities as pkgDecodeLiquidTagEntities, htmlToText, renderTemplate, textToHtml } from '@kne/message-template';
+import { validateTemplateHtml } from '../CKEditor/TemplateConditionPlugin/conditionSyntax';
 import cloneDeep from 'lodash/cloneDeep';
 import get from 'lodash/get';
 import set from 'lodash/set';
@@ -13,9 +14,28 @@ import CKEditor, { EMAIL_STYLE_DEFINITIONS, EMAIL_TOOLBAR_ITEMS, toEmailHtml } f
 import withLocale from './withLocale';
 import style from './style.module.scss';
 
+const decodeLiquidTagEntities =
+  typeof pkgDecodeLiquidTagEntities === 'function'
+    ? pkgDecodeLiquidTagEntities
+    : html =>
+        String(html ?? '').replace(/(\{\{|\{%)([\s\S]*?)(\}\}|%\})/g, (full, open, body, close) => {
+          if ((open === '{{' && close !== '}}') || (open === '{%' && close !== '%}')) {
+            return full;
+          }
+          const decoded = String(body)
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#0*39;/g, "'")
+            .replace(/&#x0*3[eE];/g, '>')
+            .replace(/&#0*62;/g, '>');
+          return `${open}${decoded}${close}`;
+        });
+
 export { renderTemplate, htmlToText, textToHtml };
 
-const TEXT_TOOLBAR_ITEMS = ['undo', 'redo', '|', 'insertTemplateVariable', 'insertTemplateCondition'];
+const TEXT_TOOLBAR_ITEMS = ['undo', 'redo', '|', 'insertTemplateVariable', 'insertTemplateCondition', 'insertTemplateLoop'];
 
 const PREVIEW_BASE_CSS = `
 body{margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;font-size:14px;line-height:1.7;color:#262626;word-break:break-word}
@@ -87,9 +107,11 @@ const TemplateEditorField = withLocale(
     className,
     height,
     variables = EMPTY_VARIABLES,
+    loopVariables = EMPTY_VARIABLES,
     previewData,
     subject,
     condition = true,
+    loop = true,
     config,
     readOnly = false,
     copyable = false,
@@ -105,7 +127,10 @@ const TemplateEditorField = withLocale(
 
     const editorConfig = useMemo(() => {
       const toolbarItems = (isText ? TEXT_TOOLBAR_ITEMS : EMAIL_TOOLBAR_ITEMS).filter(
-        item => (item !== 'insertTemplateVariable' || variables.length > 0) && (item !== 'insertTemplateCondition' || condition !== false)
+        item =>
+          (item !== 'insertTemplateVariable' || variables.length > 0) &&
+          (item !== 'insertTemplateCondition' || condition !== false) &&
+          (item !== 'insertTemplateLoop' || (loop !== false && loopVariables.length > 0))
       );
       return Object.assign(
         { toolbar: { items: toolbarItems }, templateVariable: { variables, previewData } },
@@ -118,16 +143,24 @@ const TemplateEditorField = withLocale(
             isText && { allowBlock: false }
           )
         },
+        loop !== false && {
+          templateLoop: Object.assign(
+            { allowElse: true, allowNesting: true, variables: loopVariables },
+            typeof loop === 'object' ? loop : null,
+            isText && { allowBlock: false }
+          )
+        },
         config
       );
-    }, [isText, variables, previewData, condition, config]);
+    }, [isText, variables, loopVariables, previewData, condition, loop, config]);
 
     const preview = useMemo(() => {
       if (mode !== 'preview') {
         return null;
       }
       const data = buildPreviewData(variables, previewData);
-      const source = value ?? '';
+      // getData / 存库 HTML 可能把条件里的 > 编成 &gt;，先还原再校验与渲染
+      const source = decodeLiquidTagEntities(value ?? '');
       const checked = validateTemplateHtml(source);
       if (!checked.ok) {
         return { error: checked.error };
@@ -136,8 +169,9 @@ const TemplateEditorField = withLocale(
         if (isText) {
           return { text: renderTemplate(source, data, { type: 'text' }) };
         }
+        const emailHtml = decodeLiquidTagEntities(toEmailHtml(source));
         return {
-          html: toPreviewDocument(renderTemplate(toEmailHtml(source), data)),
+          html: toPreviewDocument(renderTemplate(emailHtml, data)),
           subject: subject ? renderTemplate(subject, data) : null
         };
       } catch (e) {

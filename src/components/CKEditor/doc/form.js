@@ -71,7 +71,7 @@ const BaseExample = createWithRemoteLoader({
                 toolbar: { items: modalToolbarItems },
                 templateVariable: templateVariableConfig,
                 templateCondition: {
-                  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+                  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
                   allowElse: true
                 }
               }}

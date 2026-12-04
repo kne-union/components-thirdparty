@@ -1,4 +1,24 @@
+import { decodeLiquidTagEntities as pkgDecodeLiquidTagEntities } from '@kne/message-template';
 import { EMAIL_STYLE_CSS } from './emailStyles';
+
+const decodeLiquidTagEntities =
+  typeof pkgDecodeLiquidTagEntities === 'function'
+    ? pkgDecodeLiquidTagEntities
+    : html =>
+        String(html ?? '').replace(/(\{\{|\{%)([\s\S]*?)(\}\}|%\})/g, (full, open, body, close) => {
+          if ((open === '{{' && close !== '}}') || (open === '{%' && close !== '%}')) {
+            return full;
+          }
+          const decoded = String(body)
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#0*39;/g, "'")
+            .replace(/&#x0*3[eE];/g, '>')
+            .replace(/&#0*62;/g, '>');
+          return `${open}${decoded}${close}`;
+        });
 
 /** 借浏览器自身的 CSS 解析器拆规则，避免手写正则解析选择器；@media 等无法 inline 的规则原样带出 */
 const parseStyleRules = css => {
@@ -75,7 +95,9 @@ export const toEmailHtml = (html, { css = EMAIL_STYLE_CSS, inliner } = {}) => {
     el.style.cssText = mergeCssText(el.style.cssText, cssText);
   });
 
-  return leftover ? `<style>${leftover}</style>${body.innerHTML}` : body.innerHTML;
+  // DOM innerHTML 会把 Liquid 里的 >/< 编成 &gt;/&lt;，liquidjs 会误当成 filter
+  const serialized = leftover ? `<style>${leftover}</style>${body.innerHTML}` : body.innerHTML;
+  return decodeLiquidTagEntities(serialized);
 };
 
 export default toEmailHtml;

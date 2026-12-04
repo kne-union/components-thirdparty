@@ -130,7 +130,7 @@
 - 工具栏：`insertTemplateCondition`（需自行加入 `config.toolbar.items`；变量列表来自 `templateVariable.variables` 或 `templateCondition.variables`）
 - 编辑态：默认行内**单条件**壳；选中后浮动条可「编辑条件」（弹窗内可添加多条扁平且/或谓词）、「否则」、以及「块级」
 - `getData` / `onChange`：条件最外层保留 `data-template-condition-*`（含 `clauses` JSON 与 `joiner`；块级为 `data-template-condition-layout="block"`），内部是 Liquid `{% if %}`，多条件如 `{% if userName == 'VIP' and couponCode != blank %}…{% else %}…{% endif %}`
-- 算子白名单与 Liquid 写法：`truthy` → `name`、`falsy` → `name == false`、`filled` → `name != blank`、`empty` → `name == blank`、`eq` → `name == 'v'`、`neq` → `name != 'v'`；扁平多条件仅支持全 `and` 或全 `or`（Liquid 无括号分组、无 elsif）；块级 then/else 可再套条件 widget（`allowNesting`）；行内不可嵌套 widget
+- 算子白名单与 Liquid 写法：`truthy` → `name`、`falsy` → `name == false`、`filled` → `name != blank`、`empty` → `name == blank`、`eq` → `name == 'v'`、`neq` → `name != 'v'`、`gt` → `name > v`、`gte` → `name >= v`、`lt` → `name < v`、`lte` → `name <= v`；数值字段（如 `forloop.length` / `itemSchema` 里 `type: number`）下拉优先给比较算子；扁平多条件仅支持全 `and` 或全 `or`（Liquid 无括号分组、无 elsif）；then/else 可再套条件或循环 widget（套条件受 `allowNesting` 控制）；行内分支只能放行内条件/循环
 - 回填：仅识别本插件规范形态的 `{% if %}`（可带 `{% # ck-layout:block %}` 前缀表示块级）；混合 `and`/`or`、filter 或其它不规范表达式不 widget 化；旧的 lodash `<% if %>` 不再识别
 
 #### templateCondition 参数（config.templateCondition）
@@ -138,9 +138,9 @@
 | 字段         | 说明                                                                                              | 类型    | 默认值                                           |
 | ------------ | ------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------ |
 | variables    | 可选；不传则复用 `templateVariable.variables` 作 subject 白名单                                   | array   | 同 templateVariable                              |
-| operators    | 允许的算子列表                                                                                    | array   | `['truthy','falsy','filled','empty','eq','neq']` |
+| operators    | 允许的算子列表                                                                                    | array   | `['truthy','falsy','filled','empty','eq','neq','gt','gte','lt','lte']` |
 | allowElse    | 是否允许否则分支                                                                                  | boolean | `true`                                           |
-| allowNesting | 块级条件 then/else 内是否允许再套条件；行内条件始终不可嵌套                                       | boolean | `true`                                           |
+| allowNesting | 条件 then/else 内是否允许再套条件；行内分支只能放行内条件                                         | boolean | `true`                                           |
 | allowBlock   | 是否允许把条件切换为块级；为 `false` 时浮动条隐藏「块级」，已有块级仍可切回行内（纯文本场景使用） | boolean | `true`                                           |
 | maxClauses   | 「编辑条件」弹窗最多可添加的谓词条数                                                              | number  | `5`                                              |
 | display      | 新建条件的默认展示；实例可用浮动条在行内 / 块级间切换                                             | string  | `'inline'`                                       |
@@ -150,10 +150,33 @@
 | 名称                         | 说明                                                                                                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | findUnbalancedTemplateTags   | 扫描 `{{ }}` / `{% %}` 是否配对，返回错误或 null                                                                                                                      |
-| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% else %}` / `{% endif %}` 与块级注释，再用 liquidjs 解析配对 |
+| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% for %}` / `{% else %}` / `{% endif %}` / `{% endfor %}` 与块级注释，再用 liquidjs 解析配对 |
 | unwrapTemplateConditionSpans | 将编辑器中间态 condition span 转为 Liquid `{% if %}`                                                                                                                  |
+| unwrapTemplateLoopSpans      | 将编辑器中间态 loop span 转为 Liquid `{% for %}`                                                                                                                      |
 | buildConditionExpression     | 由 subject/operator/value 生成 Liquid 条件表达式                                                                                                                      |
 | findConditionMatches         | 在文本中找出规范形态的 if/else 匹配                                                                                                                                   |
+| findForMatches               | 在文本中找出规范形态的 for/endfor 匹配                                                                                                                                |
+
+#### 邮件模版循环（TemplateLoopPlugin）
+
+- 工具栏：`insertTemplateLoop`（需自行加入 `config.toolbar.items`；集合只来自 `templateLoop.variables`，与 `templateVariable.variables` 分开配置，对应数据须为数组）
+- 光标在循环体内时，「变量」下拉顶部列出循环内变量：按 `itemSchema` 展开的 `item.字段`（嵌套对象展开为 `item.a.b`，数组字段跳过）与 `forloop.*`；元素为标量（如 `{ type: 'string' }`）时可直接插入 `item`
+- 嵌套：循环与条件可互相嵌套（受各自 `allowNesting` 控制）；行内循环/条件里也能嵌套，但行内分支里只能放行内循环/条件，也不能切为块级；循环内的「条件」下拉同样列出 `item.*` / `forloop.*`
+- 内层循环集合：光标在循环体内时，「循环」下拉顶部列出外层 `itemSchema` 中的数组字段（如 `item.skills`），其 `items` 作为内层元素 schema；内层别名自动取 `item2`、`item3`…
+- 编辑态：默认行内循环壳；选中后浮动条可「空集合」「块级」；列表在插入时选定，要换列表请删除后重新插入
+- `getData` / `onChange`：循环最外层保留 `data-template-loop-*`（块级为 `data-template-loop-layout="block"`），内部是 Liquid `{% for item in collection %}…{% else %}…{% endfor %}`
+- 回填：识别规范 `{% for %}`（可带 `{% # ck-layout:loop-block %}`）；区间 / `limit` 等白名单外写法不 widget 化
+
+#### templateLoop 参数（config.templateLoop）
+
+| 字段         | 说明                                                                                          | 类型    | 默认值              |
+| ------------ | --------------------------------------------------------------------------------------------- | ------- | ------------------- |
+| variables    | 可遍历的列表变量（数组），`{ name, label?, itemSchema }`；`itemSchema` 为数组元素的 JSON Schema，`properties[字段].title` 作为显示名 | array   | `[]` |
+| allowElse    | 是否允许空集合分支                                                                            | boolean | `true`              |
+| allowNesting | 循环 then/else 内是否允许再套循环；行内分支只能放行内循环                                     | boolean | `true`              |
+| allowBlock   | 是否允许切换为块级；为 `false` 时浮动条隐藏「块级」                                           | boolean | `true`              |
+| defaultItem  | 新建循环的默认项别名                                                                          | string  | `'item'`            |
+| display      | 新建循环的默认展示                                                                            | string  | `'inline'`          |
 
 #### liveComponent 参数（`config.liveComponent` / Content.liveComponent）
 
@@ -234,7 +257,7 @@
 | useToolbarDropdownMaxWidth      | 对容器 ref 做 ResizeObserver，返回当前可用最大宽度             |
 | EMAIL_STYLE_PRESETS             | 邮件样式的**唯一声明来源**，下面几项均由它派生                 |
 | EMAIL_STYLE_DEFINITIONS         | 邮件模版 Style 预设，可直接赋给 `config.style.definitions`     |
-| EMAIL_TOOLBAR_ITEMS             | 邮件模版推荐工具栏（含模版变量、模版条件与 `style`）           |
+| EMAIL_TOOLBAR_ITEMS             | 邮件模版推荐工具栏（含模版变量、模版条件、模版循环与 `style`） |
 | EMAIL_STYLE_CSS                 | 无前缀邮件样式 CSS，可注入邮件模版外壳                         |
 | toEmailHtml                     | 兜底工具：给 class 版 HTML 补 inline style（正常流程无需调用） |
 | findUnbalancedTemplateTags      | 模版 `{{ }}` / `{% %}` 配对检查                                |

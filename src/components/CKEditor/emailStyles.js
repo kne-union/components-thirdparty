@@ -332,6 +332,7 @@ export const EMAIL_TOOLBAR_ITEMS = [
   '|',
   'insertTemplateVariable',
   'insertTemplateCondition',
+  'insertTemplateLoop',
   '|',
   'heading',
   'style',

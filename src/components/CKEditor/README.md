@@ -2,14 +2,15 @@
 
 ### 概述
 
-基于 CKEditor 5 的富文本编辑器封装，面向表单与内容生产场景，提供完整工具栏、图片/表格编辑、Markdown 输出，以及 3D 模型、视频、交互组件、FormCreator 表单、邮件模版变量与行内条件等富媒体能力。
+基于 CKEditor 5 的富文本编辑器封装，面向表单与内容生产场景，提供完整工具栏、图片/表格编辑、Markdown 输出，以及 3D 模型、视频、交互组件、FormCreator 表单、邮件模版变量 / 条件 / 循环等富媒体能力。
 
 ### 主要特性
 
 - **双模式**：富文本（HTML）与 Markdown（`isMarkdown`），Markdown 下自动剔除 3D、视频、交互组件、图表、表单相关工具与配置
 - **富媒体插件**：GLB 3D 模型（`@google/model-viewer`）、HTML5 视频、LiveComponent（`LiveComponentEditor` 编辑 + `LiveComponentView` 渲染）、FormCreator（搭建器编辑 + `SchemaRenderer` 渲染）
-- **邮件模版变量**：`TemplateVariablePlugin` 支持插入 Liquid 变量（`{{ name }}` / `{{ name | raw }}`），编辑态显示 label 芯片；配合 `validateTemplateHtml` 把模版语法收敛在变量输出与 if/else 的安全范围内
+- **邮件模版变量**：`TemplateVariablePlugin` 支持插入 Liquid 变量（`{{ name }}` / `{{ name | raw }}`），编辑态显示 label 芯片；配合 `validateTemplateHtml` 把模版语法收敛在安全白名单内
 - **邮件模版条件**：`TemplateConditionPlugin` 默认插入单条件壳（真值/假值/有值/空值/等于/不等于 + 可选否则）；「编辑条件」弹窗可添加扁平且/或多谓词；可选把 if / else 切成块级（`data-template-condition-layout`）
+- **邮件模版循环**：`TemplateLoopPlugin` 插入 `{% for item in collection %}` 壳，支持空集合 else、`forloop.*`、行内/块级与嵌套
 - **统一上传**：图片、3D、视频共用 `uploadAdapter` / `preset.apis.file`，未配置 `upload` 时回退 base64
 - **预览增强**：`CKEditor.Content` 同步视频尺寸、挂载交互组件/表单/图表、3D 全屏预览（含移动端 overlay）
 - **工具栏适配**：`CKEditor.Field` 按容器宽度设置 `--ck-toolbar-dropdown-max-width`，避免「显示更多」下拉过宽
@@ -20,7 +21,7 @@
 - 需要嵌入 3D 产品模型或说明视频的营销/帮助文档
 - 需要可配置、可复用的交互区块（LiveComponent）的运营页面
 - 需要在富文本中嵌入可填写表单（FormCreator / SchemaRenderer）的场景
-- 邮件/通知等 Liquid 模版内容编写（变量与条件）
+- 邮件/通知等 Liquid 模版内容编写（变量、条件与循环）
 - 技术文档等需要 Markdown 源码编辑与输出的场景
 
 
@@ -393,7 +394,7 @@ const TOOLBAR_PRESETS = {
         ]
       },
       templateCondition: {
-        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
         allowElse: true
       }
     }
@@ -413,7 +414,7 @@ const TOOLBAR_PRESETS = {
         ]
       },
       templateCondition: {
-        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
         allowElse: true
       }
     }
@@ -742,7 +743,7 @@ render(<BaseExample />);
 ```
 
 - 邮件模版变量
-- 插入 Liquid 模版变量：编辑态显示 label 芯片，getData 输出 {{ name }} / {{ name | raw }}
+- 插入 Liquid 变量，并示例 {% for %} 列出所属团队；工具栏含 insertTemplateVariable / insertTemplateLoop
 - _CKEditor(@components/CKEditor),antd(antd)
 
 ```jsx
@@ -770,6 +771,7 @@ const EMAIL_TOOLBAR_ITEMS = [
   'link',
   'insertTable',
   'insertTemplateVariable',
+  'insertTemplateLoop',
   '|',
   'removeFormat',
   'sourceEditing'
@@ -783,7 +785,19 @@ const templateVariableConfig = {
   ]
 };
 
-const initData = &#96;<p>你好 {{ userName }}，欢迎加入 {{ companyName }}。</p><p>以下为原始 HTML：{{ rawHtml | raw }}</p>&#96;;
+const templateLoopConfig = {
+  allowElse: true,
+  allowNesting: true,
+  variables: [
+    {
+      name: 'teams',
+      label: '所属团队',
+      itemSchema: { type: 'object', properties: { name: { type: 'string', title: '团队名' } } }
+    }
+  ]
+};
+
+const initData = &#96;<p>你好 {{ userName }}，欢迎加入 {{ companyName }}。</p><p>所属团队：</p>{% for item in teams %}<p>{{ forloop.index }}. {{ item.name }}</p>{% else %}<p>待分配</p>{% endfor %}<p>以下为原始 HTML：{{ rawHtml | raw }}</p>&#96;;
 
 const BaseExample = () => {
   const [content, setContent] = useState(initData);
@@ -804,7 +818,8 @@ const BaseExample = () => {
             onChange={setContent}
             config={{
               toolbar: { items: EMAIL_TOOLBAR_ITEMS },
-              templateVariable: templateVariableConfig
+              templateVariable: templateVariableConfig,
+              templateLoop: templateLoopConfig
             }}
           />
           <Divider orientation="left">getData / onChange 原始内容</Divider>
@@ -824,7 +839,7 @@ render(<BaseExample />);
 ```
 
 - 邮件模版条件
-- 行内条件（真值/假值/有值/空值/等于/不等于 + 可选否则）。块级写在条件最外层 span 的 data-template-condition-layout 上，内部是 Liquid {% if %} / {% else %} / {% endif %}
+- 行内条件 + 权益列表循环。块级写在条件最外层 span 的 data-template-condition-layout 上；循环为 {% for item in benefits %}
 - _CKEditor(@components/CKEditor),antd(antd)
 
 ```jsx
@@ -841,13 +856,25 @@ const templateVariableConfig = {
   ]
 };
 
+const templateLoopConfig = {
+  allowElse: true,
+  allowNesting: true,
+  variables: [
+    {
+      name: 'benefits',
+      label: '权益列表',
+      itemSchema: { type: 'object', properties: { name: { type: 'string', title: '权益名' } } }
+    }
+  ]
+};
+
 const templateConditionConfig = {
-  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
   allowElse: true,
   allowNesting: true
 };
 
-const initData = &#96;<p>亲爱的{% if userName == 'VIP' %}尊贵的{{ userName }}{% else %}朋友{% endif %}，您好！</p><p>使用优惠码{% if couponCode != blank %}{{ couponCode }}可享折扣{% endif %}。</p>&#96;;
+const initData = &#96;<p>亲爱的{% if userName == 'VIP' %}尊贵的{{ userName }}{% else %}朋友{% endif %}，您好！</p><p>使用优惠码{% if couponCode != blank %}{{ couponCode }}可享折扣{% endif %}。</p><p>权益清单：</p>{% for item in benefits %}<p>{{ forloop.index }}. {{ item.name }}</p>{% else %}<p>暂无权益</p>{% endfor %}&#96;;
 
 const BaseExample = () => {
   const [content, setContent] = useState(initData);
@@ -870,7 +897,78 @@ const BaseExample = () => {
               toolbar: { items: EMAIL_TOOLBAR_ITEMS },
               style: { definitions: EMAIL_STYLE_DEFINITIONS },
               templateVariable: templateVariableConfig,
+              templateLoop: templateLoopConfig,
               templateCondition: templateConditionConfig
+            }}
+          />
+          <Divider orientation="left">getData / onChange 原始内容</Divider>
+          <Text code style={{ whiteSpace: 'pre-wrap', display: 'block' }}>
+            {content}
+          </Text>
+          <Divider orientation="left">内容预览</Divider>
+          <CKEditor.Content>{content}</CKEditor.Content>
+        </Space>
+      </Card>
+    </Flex>
+  );
+};
+
+render(<BaseExample />);
+
+```
+
+- 邮件模版循环
+- 插入 {% for item in collection %} 壳，支持空集合 else、forloop.index、行内/块级；getData 保留 data-template-loop-* 属性
+- _CKEditor(@components/CKEditor),antd(antd)
+
+```jsx
+const { default: CKEditor, EMAIL_STYLE_DEFINITIONS, EMAIL_TOOLBAR_ITEMS } = _CKEditor;
+const { Flex, Card, Space, Typography, Divider } = antd;
+const { useState } = React;
+const { Title, Paragraph, Text } = Typography;
+
+const templateVariableConfig = {
+  variables: [
+    { name: 'userName', label: '用户名' }
+  ]
+};
+
+const templateLoopConfig = {
+  allowElse: true,
+  allowNesting: true,
+  variables: [
+    {
+      name: 'roles',
+      label: '岗位列表',
+      itemSchema: { type: 'object', properties: { name: { type: 'string', title: '岗位名' } } }
+    }
+  ]
+};
+
+const initData = &#96;<p>亲爱的{{ userName }}，您的岗位如下：</p>{% for item in roles %}<p>{{ forloop.index }}. {{ item.name }}</p>{% else %}<p>暂无岗位</p>{% endfor %}&#96;;
+
+const BaseExample = () => {
+  const [content, setContent] = useState(initData);
+
+  return (
+    <Flex vertical gap={16}>
+      <Card>
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <div>
+            <Title level={4}>邮件模版循环</Title>
+            <Paragraph type="secondary">
+              工具栏「循环」按集合变量插入 <Text code>{'{% for item in collection %}'}</Text> 壳；选中后浮动条可切换空集合分支，或切成块级；要换列表请删除后重新插入。
+              <Text code>getData</Text> 在循环最外层保留 <Text code>data-template-loop-*</Text>，内部是 Liquid for / endfor。
+            </Paragraph>
+          </div>
+          <CKEditor.Field
+            value={content}
+            onChange={setContent}
+            config={{
+              toolbar: { items: EMAIL_TOOLBAR_ITEMS },
+              style: { definitions: EMAIL_STYLE_DEFINITIONS },
+              templateVariable: templateVariableConfig,
+              templateLoop: templateLoopConfig
             }}
           />
           <Divider orientation="left">getData / onChange 原始内容</Divider>
@@ -1066,7 +1164,7 @@ const BaseExample = createWithRemoteLoader({
                 toolbar: { items: modalToolbarItems },
                 templateVariable: templateVariableConfig,
                 templateCondition: {
-                  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+                  operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
                   allowElse: true
                 }
               }}
@@ -1298,7 +1396,7 @@ render(<ModalExample />);
 - 工具栏：`insertTemplateCondition`（需自行加入 `config.toolbar.items`；变量列表来自 `templateVariable.variables` 或 `templateCondition.variables`）
 - 编辑态：默认行内**单条件**壳；选中后浮动条可「编辑条件」（弹窗内可添加多条扁平且/或谓词）、「否则」、以及「块级」
 - `getData` / `onChange`：条件最外层保留 `data-template-condition-*`（含 `clauses` JSON 与 `joiner`；块级为 `data-template-condition-layout="block"`），内部是 Liquid `{% if %}`，多条件如 `{% if userName == 'VIP' and couponCode != blank %}…{% else %}…{% endif %}`
-- 算子白名单与 Liquid 写法：`truthy` → `name`、`falsy` → `name == false`、`filled` → `name != blank`、`empty` → `name == blank`、`eq` → `name == 'v'`、`neq` → `name != 'v'`；扁平多条件仅支持全 `and` 或全 `or`（Liquid 无括号分组、无 elsif）；块级 then/else 可再套条件 widget（`allowNesting`）；行内不可嵌套 widget
+- 算子白名单与 Liquid 写法：`truthy` → `name`、`falsy` → `name == false`、`filled` → `name != blank`、`empty` → `name == blank`、`eq` → `name == 'v'`、`neq` → `name != 'v'`、`gt` → `name > v`、`gte` → `name >= v`、`lt` → `name < v`、`lte` → `name <= v`；数值字段（如 `forloop.length` / `itemSchema` 里 `type: number`）下拉优先给比较算子；扁平多条件仅支持全 `and` 或全 `or`（Liquid 无括号分组、无 elsif）；then/else 可再套条件或循环 widget（套条件受 `allowNesting` 控制）；行内分支只能放行内条件/循环
 - 回填：仅识别本插件规范形态的 `{% if %}`（可带 `{% # ck-layout:block %}` 前缀表示块级）；混合 `and`/`or`、filter 或其它不规范表达式不 widget 化；旧的 lodash `<% if %>` 不再识别
 
 #### templateCondition 参数（config.templateCondition）
@@ -1306,9 +1404,9 @@ render(<ModalExample />);
 | 字段         | 说明                                                                                              | 类型    | 默认值                                           |
 | ------------ | ------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------ |
 | variables    | 可选；不传则复用 `templateVariable.variables` 作 subject 白名单                                   | array   | 同 templateVariable                              |
-| operators    | 允许的算子列表                                                                                    | array   | `['truthy','falsy','filled','empty','eq','neq']` |
+| operators    | 允许的算子列表                                                                                    | array   | `['truthy','falsy','filled','empty','eq','neq','gt','gte','lt','lte']` |
 | allowElse    | 是否允许否则分支                                                                                  | boolean | `true`                                           |
-| allowNesting | 块级条件 then/else 内是否允许再套条件；行内条件始终不可嵌套                                       | boolean | `true`                                           |
+| allowNesting | 条件 then/else 内是否允许再套条件；行内分支只能放行内条件                                         | boolean | `true`                                           |
 | allowBlock   | 是否允许把条件切换为块级；为 `false` 时浮动条隐藏「块级」，已有块级仍可切回行内（纯文本场景使用） | boolean | `true`                                           |
 | maxClauses   | 「编辑条件」弹窗最多可添加的谓词条数                                                              | number  | `5`                                              |
 | display      | 新建条件的默认展示；实例可用浮动条在行内 / 块级间切换                                             | string  | `'inline'`                                       |
@@ -1318,10 +1416,33 @@ render(<ModalExample />);
 | 名称                         | 说明                                                                                                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | findUnbalancedTemplateTags   | 扫描 `{{ }}` / `{% %}` 是否配对，返回错误或 null                                                                                                                      |
-| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% else %}` / `{% endif %}` 与块级注释，再用 liquidjs 解析配对 |
+| validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% for %}` / `{% else %}` / `{% endif %}` / `{% endfor %}` 与块级注释，再用 liquidjs 解析配对 |
 | unwrapTemplateConditionSpans | 将编辑器中间态 condition span 转为 Liquid `{% if %}`                                                                                                                  |
+| unwrapTemplateLoopSpans      | 将编辑器中间态 loop span 转为 Liquid `{% for %}`                                                                                                                      |
 | buildConditionExpression     | 由 subject/operator/value 生成 Liquid 条件表达式                                                                                                                      |
 | findConditionMatches         | 在文本中找出规范形态的 if/else 匹配                                                                                                                                   |
+| findForMatches               | 在文本中找出规范形态的 for/endfor 匹配                                                                                                                                |
+
+#### 邮件模版循环（TemplateLoopPlugin）
+
+- 工具栏：`insertTemplateLoop`（需自行加入 `config.toolbar.items`；集合只来自 `templateLoop.variables`，与 `templateVariable.variables` 分开配置，对应数据须为数组）
+- 光标在循环体内时，「变量」下拉顶部列出循环内变量：按 `itemSchema` 展开的 `item.字段`（嵌套对象展开为 `item.a.b`，数组字段跳过）与 `forloop.*`；元素为标量（如 `{ type: 'string' }`）时可直接插入 `item`
+- 嵌套：循环与条件可互相嵌套（受各自 `allowNesting` 控制）；行内循环/条件里也能嵌套，但行内分支里只能放行内循环/条件，也不能切为块级；循环内的「条件」下拉同样列出 `item.*` / `forloop.*`
+- 内层循环集合：光标在循环体内时，「循环」下拉顶部列出外层 `itemSchema` 中的数组字段（如 `item.skills`），其 `items` 作为内层元素 schema；内层别名自动取 `item2`、`item3`…
+- 编辑态：默认行内循环壳；选中后浮动条可「空集合」「块级」；列表在插入时选定，要换列表请删除后重新插入
+- `getData` / `onChange`：循环最外层保留 `data-template-loop-*`（块级为 `data-template-loop-layout="block"`），内部是 Liquid `{% for item in collection %}…{% else %}…{% endfor %}`
+- 回填：识别规范 `{% for %}`（可带 `{% # ck-layout:loop-block %}`）；区间 / `limit` 等白名单外写法不 widget 化
+
+#### templateLoop 参数（config.templateLoop）
+
+| 字段         | 说明                                                                                          | 类型    | 默认值              |
+| ------------ | --------------------------------------------------------------------------------------------- | ------- | ------------------- |
+| variables    | 可遍历的列表变量（数组），`{ name, label?, itemSchema }`；`itemSchema` 为数组元素的 JSON Schema，`properties[字段].title` 作为显示名 | array   | `[]` |
+| allowElse    | 是否允许空集合分支                                                                            | boolean | `true`              |
+| allowNesting | 循环 then/else 内是否允许再套循环；行内分支只能放行内循环                                     | boolean | `true`              |
+| allowBlock   | 是否允许切换为块级；为 `false` 时浮动条隐藏「块级」                                           | boolean | `true`              |
+| defaultItem  | 新建循环的默认项别名                                                                          | string  | `'item'`            |
+| display      | 新建循环的默认展示                                                                            | string  | `'inline'`          |
 
 #### liveComponent 参数（`config.liveComponent` / Content.liveComponent）
 
@@ -1402,7 +1523,7 @@ render(<ModalExample />);
 | useToolbarDropdownMaxWidth      | 对容器 ref 做 ResizeObserver，返回当前可用最大宽度             |
 | EMAIL_STYLE_PRESETS             | 邮件样式的**唯一声明来源**，下面几项均由它派生                 |
 | EMAIL_STYLE_DEFINITIONS         | 邮件模版 Style 预设，可直接赋给 `config.style.definitions`     |
-| EMAIL_TOOLBAR_ITEMS             | 邮件模版推荐工具栏（含模版变量、模版条件与 `style`）           |
+| EMAIL_TOOLBAR_ITEMS             | 邮件模版推荐工具栏（含模版变量、模版条件、模版循环与 `style`） |
 | EMAIL_STYLE_CSS                 | 无前缀邮件样式 CSS，可注入邮件模版外壳                         |
 | toEmailHtml                     | 兜底工具：给 class 版 HTML 补 inline style（正常流程无需调用） |
 | findUnbalancedTemplateTags      | 模版 `{{ }}` / `{% %}` 配对检查                                |

@@ -1,17 +1,17 @@
 ### 组件概述
 
-LottiePlayer 是基于 Lottie Web 的动画播放器组件，用于播放 Adobe After Effects 导出的动画文件。该组件支持 JSON 格式的动画数据，提供了流畅的动画播放体验。
+LottiePlayer 用于播放 Lottie 动画：`.json` / 内联数据走 lottie-web，`.lottie`（dotLottie）走 `@lottiefiles/dotlottie-web`。
 
 ### 主要特性
 
-- 支持外部动画文件路径加载
-- 支持内联动画数据
+- 支持外部动画文件路径加载（`.json` / `.lottie`）
+- 支持内联动画数据（JSON）
 - 可配置循环播放
-- 支持多种渲染模式：Canvas、SVG、HTML
+- JSON 支持 Canvas、SVG、HTML 渲染；`.lottie` 使用 canvas
 - 自动播放控制
 - 资源自动清理
 - 支持自定义样式和属性
 
 ### 使用场景
 
-适用于需要展示动画效果的应用，如加载动画、交互反馈、数据可视化动画、UI 动画效果等场景。支持从 URL 加载动画文件或直接使用动画数据。
+适用于需要展示动画效果的应用，如加载动画、交互反馈、登录 Banner 叠层、UI 动画等。支持从 URL 加载 `.json` / `.lottie`，或直接传入 JSON 动画数据。

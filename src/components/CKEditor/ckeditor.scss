@@ -361,6 +361,10 @@
 .ck.ck-toolbar__grouped-dropdown.ck-toolbar-dropdown > .ck-dropdown__panel,
 .ck.ck-toolbar-dropdown > .ck-dropdown__panel {
   max-width: var(--ck-toolbar-dropdown-max-width, 60vw);
+  max-height: min(280px, 40vh);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
 }
 
@@ -1144,14 +1148,16 @@ html.ck-model3d-overlay-open {
   width: auto;
 }
 
-/* 变量下拉：限制高度，列表在面板内滚动。挂到 body 后不再是 dropdown 的子节点，选择器写在 panel 上 */
+/* 变量/条件/循环下拉：限制高度并滚动；挂到 body 后须高于 .ck-body-wrapper 内 tooltip */
 .ck.ck-dropdown__panel.ck-template-dropdown-panel,
 .ck.ck-dropdown__panel.ck-template-variable-panel,
-.ck.ck-dropdown__panel.ck-template-condition-panel {
+.ck.ck-dropdown__panel.ck-template-condition-panel,
+.ck.ck-dropdown__panel.ck-template-loop-panel {
   max-height: min(280px, 40vh);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  z-index: 2200;
 }
 
 /* 邮件模版条件：编辑态描边壳；内容预览（.ck.ck-content）不展示条件区域颜色 */
@@ -1346,6 +1352,131 @@ html.ck-model3d-overlay-open {
 }
 
 .ck-editor__editable div.ck-template-condition > .ck-template-condition__else-sep {
+  align-self: flex-start;
+  color: #8c8c8c;
+  font-size: 0.85em;
+}
+
+/* 邮件模版循环：青绿描边壳，与紫色条件块区分 */
+.ck-editor__editable span.ck-template-loop {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin: 0 2px;
+  padding: 1px 4px;
+  vertical-align: baseline;
+  box-sizing: border-box;
+  border: 1px solid #87e8de;
+  border-radius: 6px;
+  background: #e6fffb;
+  line-height: 1.6;
+  gap: 2px;
+}
+
+.ck-editor__editable span.ck-template-loop > .ck-template-loop__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #b5f5ec;
+  color: #006d75;
+  font-size: 0.85em;
+  white-space: nowrap;
+  user-select: none;
+  cursor: default;
+}
+
+.ck-editor__editable span.ck-template-loop > .ck-template-loop__then,
+.ck-editor__editable span.ck-template-loop > .ck-template-loop__else {
+  display: inline-block;
+  min-width: 8em;
+  min-height: 1.6em;
+  padding: 0 10px;
+  border: 1px dashed #36cfc9;
+  border-radius: 4px;
+  background: #fff;
+  vertical-align: baseline;
+  cursor: text;
+}
+
+.ck-editor__editable span.ck-template-loop > .ck-template-loop__then.ck-placeholder::before,
+.ck-editor__editable span.ck-template-loop > .ck-template-loop__else.ck-placeholder::before {
+  color: #bfbfbf;
+}
+
+.ck-editor__editable span.ck-template-loop > .ck-template-loop__else-sep {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  color: #8c8c8c;
+  font-size: 0.85em;
+  user-select: none;
+  cursor: default;
+}
+
+.ck-editor__editable span.ck-template-loop.ck-template-loop--block {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  margin: 4px 0;
+  vertical-align: top;
+}
+
+.ck-editor__editable span.ck-template-loop.ck-template-loop--block > .ck-template-loop__then,
+.ck-editor__editable span.ck-template-loop.ck-template-loop--block > .ck-template-loop__else {
+  display: block;
+  width: 100%;
+  min-height: 2.4em;
+  white-space: normal;
+}
+
+.ck-editor__editable span.ck-template-loop.ck-template-loop--block > .ck-template-loop__else-sep,
+.ck-editor__editable div.ck-template-loop.ck-template-loop--block > .ck-template-loop__else-sep {
+  align-self: flex-start;
+}
+
+.ck-editor__editable div.ck-template-loop {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  margin: 4px 0;
+  padding: 4px;
+  box-sizing: border-box;
+  border: 1px solid #87e8de;
+  border-radius: 6px;
+  background: #e6fffb;
+  line-height: 1.6;
+  gap: 4px;
+}
+
+.ck-editor__editable div.ck-template-loop > .ck-template-loop__badge {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #b5f5ec;
+  color: #006d75;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.ck-editor__editable div.ck-template-loop > .ck-template-loop__then,
+.ck-editor__editable div.ck-template-loop > .ck-template-loop__else {
+  display: block;
+  width: 100%;
+  min-height: 2.4em;
+  padding: 4px 10px;
+  border: 1px dashed #36cfc9;
+  border-radius: 4px;
+  background: #fff;
+  cursor: text;
+}
+
+.ck-editor__editable div.ck-template-loop > .ck-template-loop__else-sep {
   align-self: flex-start;
   color: #8c8c8c;
   font-size: 0.85em;
