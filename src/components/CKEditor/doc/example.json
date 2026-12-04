@@ -139,7 +139,7 @@
     },
     {
       "title": "邮件模版变量",
-      "description": "插入 Liquid 模版变量：编辑态显示 label 芯片，getData 输出 {{ name }} / {{ name | raw }}",
+      "description": "插入 Liquid 变量，并示例 {% for %} 列出所属团队；工具栏含 insertTemplateVariable / insertTemplateLoop",
       "code": "./templateVariable.js",
       "scope": [
         {
@@ -154,7 +154,7 @@
     },
     {
       "title": "邮件模版条件",
-      "description": "行内条件（真值/假值/有值/空值/等于/不等于 + 可选否则）。块级写在条件最外层 span 的 data-template-condition-layout 上，内部是 Liquid {% if %} / {% else %} / {% endif %}",
+      "description": "行内条件 + 权益列表循环。块级写在条件最外层 span 的 data-template-condition-layout 上；循环为 {% for item in benefits %}",
       "code": "./templateCondition.js",
       "scope": [
         {

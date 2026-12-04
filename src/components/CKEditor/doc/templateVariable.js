@@ -22,6 +22,7 @@ const EMAIL_TOOLBAR_ITEMS = [
   'link',
   'insertTable',
   'insertTemplateVariable',
+  'insertTemplateLoop',
   '|',
   'removeFormat',
   'sourceEditing'
@@ -35,7 +36,19 @@ const templateVariableConfig = {
   ]
 };
 
-const initData = `<p>你好 {{ userName }}，欢迎加入 {{ companyName }}。</p><p>以下为原始 HTML：{{ rawHtml | raw }}</p>`;
+const templateLoopConfig = {
+  allowElse: true,
+  allowNesting: true,
+  variables: [
+    {
+      name: 'teams',
+      label: '所属团队',
+      itemSchema: { type: 'object', properties: { name: { type: 'string', title: '团队名' } } }
+    }
+  ]
+};
+
+const initData = `<p>你好 {{ userName }}，欢迎加入 {{ companyName }}。</p><p>所属团队：</p>{% for item in teams %}<p>{{ forloop.index }}. {{ item.name }}</p>{% else %}<p>待分配</p>{% endfor %}<p>以下为原始 HTML：{{ rawHtml | raw }}</p>`;
 
 const BaseExample = () => {
   const [content, setContent] = useState(initData);
@@ -56,7 +69,8 @@ const BaseExample = () => {
             onChange={setContent}
             config={{
               toolbar: { items: EMAIL_TOOLBAR_ITEMS },
-              templateVariable: templateVariableConfig
+              templateVariable: templateVariableConfig,
+              templateLoop: templateLoopConfig
             }}
           />
           <Divider orientation="left">getData / onChange 原始内容</Divider>

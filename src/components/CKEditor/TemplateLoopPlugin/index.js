@@ -37,17 +37,35 @@ import {
   LIQUID_FOR_OPEN_RE,
   readLoopFromAttributes,
   readLoopFromModel,
+  buildLoopCollectionOptions,
   resolveTemplateLoopSettings,
   unwrapTemplateLoopSpans
 } from './loopSyntax';
-import { findTemplateMatches, normalizeVariableKind, resolveTemplateVariableSettings, resolveVariableLabel } from '../TemplateVariablePlugin/templateSyntax';
 import { TEMPLATE_VARIABLE_MODEL } from '../TemplateVariablePlugin/constants';
 import ensureTextPosition from '../shared/ensureTextPosition';
+import convertTemplateText, { filterTopLevelMatches } from '../shared/convertTemplateText';
+import { findConditionMatches } from '@kne/message-template';
+import { buildLoopScopedCollections, pickLoopItemAlias } from './loopContext';
+import {
+  TEMPLATE_CONDITION_BLOCK_MODEL,
+  TEMPLATE_CONDITION_ELSE_MODEL,
+  TEMPLATE_CONDITION_MODEL,
+  TEMPLATE_CONDITION_THEN_MODEL
+} from '../TemplateConditionPlugin/constants';
 
 const getLoopSettings = editor =>
   resolveTemplateLoopSettings(editor.config.get('templateLoop') || {}, editor.config.get('templateVariable') || {});
 
-const getVariableSettings = editor => resolveTemplateVariableSettings(editor.config.get('templateVariable') || {});
+const INLINE_BRANCH_MODELS = [TEMPLATE_LOOP_THEN_MODEL, TEMPLATE_LOOP_ELSE_MODEL, TEMPLATE_CONDITION_THEN_MODEL, TEMPLATE_CONDITION_ELSE_MODEL];
+
+/** 外层循环 item 里的数组字段，可作为 node 处内层循环的集合 */
+const getScopedCollections = (editor, node) => buildLoopScopedCollections(node, { variables: getLoopSettings(editor).variables });
+
+/** 循环标签用的集合表：内层集合显示字段简短名 */
+const getBadgeCollections = (editor, node) =>
+  getScopedCollections(editor, node)
+    .map(entry => ({ name: entry.name, label: entry.widgetLabel }))
+    .concat(getLoopSettings(editor).variables);
 
 const boolAttr = value => (value === true || value === 'true' ? 'true' : 'false');
 
@@ -83,39 +101,6 @@ const bindLoopLayoutAttribute = (editor, conversionType) => {
       }
       writer.setAttribute(TEMPLATE_LOOP_LAYOUT_ATTR, block ? LAYOUT_BLOCK : LAYOUT_INLINE, viewElement);
     });
-  });
-};
-
-const requestLoopEditor = (editor, loop) => {
-  const i18n = editor.config.get('ckeditorI18n') || {};
-  const settings = getLoopSettings(editor);
-  const open = settings.openLoopEditorModal;
-  if (!loop) {
-    return;
-  }
-
-  const data = readLoopFromModel(loop);
-
-  if (typeof open !== 'function') {
-    if (typeof window !== 'undefined' && typeof window.prompt === 'function') {
-      const next = window.prompt(i18n.templateLoopCollectionPrompt || '集合变量', data.collection);
-      if (next != null) {
-        editor.execute('updateTemplateLoop', { collection: String(next).trim() });
-        editor.editing.view.focus();
-      }
-    }
-    return;
-  }
-
-  open({
-    title: i18n.templateLoopEdit || '编辑循环',
-    data: { item: data.item, collection: data.collection },
-    variables: settings.variables,
-    i18n,
-    onSubmit: next => {
-      editor.execute('updateTemplateLoop', next);
-      editor.editing.view.focus();
-    }
   });
 };
 
@@ -252,45 +237,14 @@ const fillBlockBranch = (editor, conversionApi, branch, nodes) => {
     return;
   }
   const writer = conversionApi.writer;
-  const variableSettings = getVariableSettings(editor);
   writer.remove(writer.createRangeIn(branch));
   let cursor = writer.createPositionAt(branch, 0);
-
-  const insertText = (paragraph, value) => {
-    const matches = findTemplateMatches(value);
-    if (!matches.length) {
-      writer.insert(writer.createText(value), paragraph, 0);
-      return;
-    }
-    let offset = 0;
-    let position = writer.createPositionAt(paragraph, 0);
-    matches.forEach(match => {
-      const before = value.slice(offset, match.start);
-      if (before) {
-        writer.insert(writer.createText(before), position);
-        position = writer.createPositionAt(paragraph, 'end');
-      }
-      const kind = normalizeVariableKind(match.kind);
-      const variable = writer.createElement(TEMPLATE_VARIABLE_MODEL, {
-        name: match.name,
-        label: resolveVariableLabel(match.name, kind, variableSettings.variables),
-        kind
-      });
-      writer.insert(variable, position);
-      position = writer.createPositionAfter(variable);
-      offset = match.end;
-    });
-    const after = value.slice(offset);
-    if (after) {
-      writer.insert(writer.createText(after), position);
-    }
-  };
 
   nodes.forEach(node => {
     if (typeof node === 'string') {
       const paragraph = writer.createElement('paragraph');
       writer.insert(paragraph, cursor);
-      insertText(paragraph, node);
+      convertTemplateText(editor, conversionApi, writer.createPositionAt(paragraph, 0), node);
       cursor = writer.createPositionAfter(paragraph);
       return;
     }
@@ -361,19 +315,15 @@ const flattenBranchToInline = (writer, source, target) => {
     if (!node.is('element')) {
       return;
     }
-    if (node.name === TEMPLATE_LOOP_MODEL) {
+    if (node.name === TEMPLATE_LOOP_MODEL || node.name === TEMPLATE_CONDITION_MODEL) {
       appendNodeCopy(writer, node, target);
       return;
     }
-    if (node.name === TEMPLATE_LOOP_BLOCK_MODEL) {
-      const thenEl = Array.from(node.getChildren()).find(child => child.is('element', TEMPLATE_LOOP_THEN_MODEL));
-      const elseEl = Array.from(node.getChildren()).find(child => child.is('element', TEMPLATE_LOOP_ELSE_MODEL));
-      if (thenEl) {
-        Array.from(thenEl.getChildren()).forEach(absorb);
-      }
-      if (elseEl) {
-        Array.from(elseEl.getChildren()).forEach(absorb);
-      }
+    if (node.name === TEMPLATE_LOOP_BLOCK_MODEL || node.name === TEMPLATE_CONDITION_BLOCK_MODEL) {
+      const branchNames = [TEMPLATE_LOOP_THEN_MODEL, TEMPLATE_LOOP_ELSE_MODEL, TEMPLATE_CONDITION_THEN_MODEL, TEMPLATE_CONDITION_ELSE_MODEL];
+      Array.from(node.getChildren())
+        .filter(child => child.is('element') && branchNames.includes(child.name))
+        .forEach(branch => Array.from(branch.getChildren()).forEach(absorb));
       return;
     }
     Array.from(node.getChildren()).forEach(absorb);
@@ -451,7 +401,8 @@ class InsertTemplateLoopCommand extends Command {
       return;
     }
 
-    const resolvedItem = String(item != null ? item : settings.defaultItem).trim() || DEFAULT_LOOP_ITEM;
+    const insertParent = editor.model.document.selection.getFirstPosition()?.parent;
+    const resolvedItem = String(item != null ? item : pickLoopItemAlias(insertParent, settings.defaultItem)).trim() || DEFAULT_LOOP_ITEM;
     const resolvedHasElse = settings.allowElse ? !!hasElse : false;
     const placeholder = i18n.templateLoopPlaceholder || '循环内容';
 
@@ -474,7 +425,7 @@ class InsertTemplateLoopCommand extends Command {
         collection: resolvedCollection,
         hasElse: resolvedHasElse,
         thenNodes,
-        variables,
+        variables: getBadgeCollections(editor, insertParent),
         elseSepText: i18n.templateLoopElseSep || ELSE_SEP_TEXT
       });
 
@@ -487,8 +438,8 @@ class InsertTemplateLoopCommand extends Command {
     const model = editor.model;
     const selection = model.document.selection;
     const settings = getLoopSettings(editor);
-    const hasVariables = settings.variables.some(item => item?.name);
     const parent = selection.focus?.parent;
+    const hasVariables = buildLoopCollectionOptions(settings.variables).length > 0 || getScopedCollections(editor, parent).length > 0;
 
     let nestingBlocked = false;
     let node = parent;
@@ -498,12 +449,7 @@ class InsertTemplateLoopCommand extends Command {
         break;
       }
       if (node.is?.('element', TEMPLATE_LOOP_THEN_MODEL) || node.is?.('element', TEMPLATE_LOOP_ELSE_MODEL)) {
-        const host = node.parent;
-        if (host?.is?.('element', TEMPLATE_LOOP_MODEL)) {
-          nestingBlocked = true;
-          break;
-        }
-        if (host?.is?.('element', TEMPLATE_LOOP_BLOCK_MODEL)) {
+        if (isLoopElement(node.parent)) {
           nestingBlocked = !settings.allowNesting;
           break;
         }
@@ -572,39 +518,6 @@ class ToggleTemplateLoopElseCommand extends Command {
   }
 }
 
-class UpdateTemplateLoopCommand extends Command {
-  execute({ item, collection } = {}) {
-    const editor = this.editor;
-
-    editor.model.change(writer => {
-      const loop = findSelectedLoop(editor.model.document.selection);
-      if (!loop) {
-        return;
-      }
-
-      const current = readLoopFromModel(loop);
-      const nextAttrs = buildLoopModelAttributes({
-        item: item !== undefined ? item : current.item,
-        collection: collection !== undefined ? collection : current.collection,
-        hasElse: loop.getAttribute('hasElse')
-      });
-
-      writer.setAttribute('item', nextAttrs.item, loop);
-      writer.setAttribute('collection', nextAttrs.collection, loop);
-
-      const badge = Array.from(loop.getChildren()).find(child => child.is('element', TEMPLATE_LOOP_BADGE_MODEL));
-      if (badge) {
-        syncLoopBadge(writer, badge, nextAttrs, getLoopSettings(editor).variables);
-      }
-    });
-  }
-
-  refresh() {
-    const loop = findSelectedLoop(this.editor.model.document.selection);
-    this.isEnabled = !!loop && !this.editor.isReadOnly;
-  }
-}
-
 class ToggleTemplateLoopLayoutCommand extends Command {
   execute() {
     const editor = this.editor;
@@ -646,7 +559,9 @@ class ToggleTemplateLoopLayoutCommand extends Command {
   refresh() {
     const loop = findSelectedLoop(this.editor.model.document.selection);
     const isBlock = !!loop?.is('element', TEMPLATE_LOOP_BLOCK_MODEL);
-    this.isEnabled = !!loop && !this.editor.isReadOnly && (isBlock || getLoopSettings(this.editor).allowBlock);
+    // 行内分支里只能放行内内容
+    const inInlineBranch = !!loop && INLINE_BRANCH_MODELS.includes(loop.parent?.name);
+    this.isEnabled = !!loop && !this.editor.isReadOnly && (isBlock || (getLoopSettings(this.editor).allowBlock && !inInlineBranch));
     this.value = isBlock;
   }
 }
@@ -724,18 +639,19 @@ class TemplateLoopEditing extends Plugin {
       });
     }
 
-    const inlineBranchChildren = new Set(['$text', TEMPLATE_VARIABLE_MODEL, 'softBreak']);
+    const inlineBranchChildren = new Set(['$text', TEMPLATE_VARIABLE_MODEL, 'softBreak', TEMPLATE_LOOP_MODEL, TEMPLATE_CONDITION_MODEL]);
     schema.addChildCheck((context, childDefinition) => {
       const names = Array.from(context.getNames());
       const childName = childDefinition.name;
       const host = findNearestLoopHost(names);
       const isLoopChild = childName === TEMPLATE_LOOP_MODEL || childName === TEMPLATE_LOOP_BLOCK_MODEL;
 
+      // allowNesting 时可再套循环；行内循环里只能是行内循环
       if (host && isLoopChild) {
-        if (host.loopName === TEMPLATE_LOOP_MODEL) {
+        if (host.loopName === TEMPLATE_LOOP_MODEL && childName !== TEMPLATE_LOOP_MODEL) {
           return false;
         }
-        if (host.loopName === TEMPLATE_LOOP_BLOCK_MODEL && !getLoopSettings(this.editor).allowNesting) {
+        if (!getLoopSettings(this.editor).allowNesting) {
           return false;
         }
       }
@@ -794,13 +710,14 @@ class TemplateLoopEditing extends Plugin {
           let elseSep = children.find(child => child.is('element', TEMPLATE_LOOP_ELSE_SEP_MODEL));
           let elseEl = children.find(child => child.is('element', TEMPLATE_LOOP_ELSE_MODEL));
 
+          const badgeCollections = getBadgeCollections(editor, item.parent);
           if (!badge) {
             badge = writer.createElement(TEMPLATE_LOOP_BADGE_MODEL);
-            syncLoopBadge(writer, badge, loopState, settings.variables);
+            syncLoopBadge(writer, badge, loopState, badgeCollections);
             writer.insert(badge, item, 0);
             changed = true;
-          } else if (readBadgeSignature(badge) !== expectedBadgeSignature(loopState, settings.variables)) {
-            syncLoopBadge(writer, badge, loopState, settings.variables);
+          } else if (readBadgeSignature(badge) !== expectedBadgeSignature(loopState, badgeCollections)) {
+            syncLoopBadge(writer, badge, loopState, badgeCollections);
             changed = true;
           }
 
@@ -1073,7 +990,7 @@ class TemplateLoopEditing extends Plugin {
           }
 
           const text = viewItem.data;
-          const matches = findForMatches(text);
+          const matches = filterTopLevelMatches(findForMatches(text), findConditionMatches(text));
           if (!matches.length) {
             return;
           }
@@ -1083,7 +1000,6 @@ class TemplateLoopEditing extends Plugin {
           }
 
           const settings = getLoopSettings(editor);
-          const variableSettings = getVariableSettings(editor);
           let modelCursor = data.modelCursor;
           const hostLoop = modelCursor.parent?.is?.('element', TEMPLATE_LOOP_MODEL) ? modelCursor.parent : null;
           if (!hostLoop && !schema.checkChild(modelCursor.parent, '$text')) {
@@ -1093,72 +1009,34 @@ class TemplateLoopEditing extends Plugin {
           let lastRange = null;
           let offset = 0;
 
+          const trackRange = range => {
+            if (!range || range.isCollapsed) {
+              return;
+            }
+            if (!modelRangeStart) {
+              modelRangeStart = range.start;
+            }
+            lastRange = range;
+          };
+
+          // 分支与前后文本交回 upcast，嵌套的行内循环 / 条件和变量由各自转换器识别
           const insertFragmentAt = (targetParentOrCursor, value, asCursor) => {
-            if (!value) {
-              return asCursor ? targetParentOrCursor : null;
-            }
-            if (/<br\s*\/?>/i.test(value)) {
-              const parts = value.split(/<br\s*\/?>/i);
-              let cursor = asCursor ? targetParentOrCursor : writer.createPositionAt(targetParentOrCursor, 'end');
-              parts.forEach((part, index) => {
-                if (index > 0 && schema.checkChild(cursor.parent, 'softBreak')) {
-                  const lineBreak = writer.createElement('softBreak');
-                  writer.insert(lineBreak, cursor);
-                  cursor = writer.createPositionAfter(lineBreak);
-                }
-                cursor = insertFragmentAt(cursor, part, true) || cursor;
-              });
+            const cursor = asCursor ? targetParentOrCursor : writer.createPositionAt(targetParentOrCursor, 'end');
+            const result = convertTemplateText(editor, conversionApi, cursor, value);
+            trackRange(result.modelRange);
+            return result.modelCursor;
+          };
+
+          // 当前位置放不下循环时原样保留文本，不能再交回 upcast（会被同一转换器反复匹配）
+          const insertRawText = (cursor, value) => {
+            if (!value || !schema.checkChild(cursor.parent, '$text')) {
               return cursor;
             }
-            let cursor = asCursor ? targetParentOrCursor : writer.createPositionAt(targetParentOrCursor, 'end');
-            const varMatches = findTemplateMatches(value);
-
-            const writeText = chunk => {
-              if (!chunk) {
-                return;
-              }
-              if (!schema.checkChild(cursor, '$text') && !schema.checkChild(cursor.parent, '$text')) {
-                return;
-              }
-              const node = writer.createText(chunk);
-              writer.insert(node, cursor);
-              const range = writer.createRange(cursor, cursor.getShiftedBy(node.offsetSize));
-              cursor = range.end;
-              if (!modelRangeStart) {
-                modelRangeStart = range.start;
-              }
-              lastRange = range;
-            };
-
-            if (!varMatches.length) {
-              writeText(value);
-              return cursor;
-            }
-
-            let localOffset = 0;
-            for (const match of varMatches) {
-              writeText(value.slice(localOffset, match.start));
-              if (schema.checkChild(cursor.parent, TEMPLATE_VARIABLE_MODEL)) {
-                const kind = normalizeVariableKind(match.kind);
-                const element = writer.createElement(TEMPLATE_VARIABLE_MODEL, {
-                  name: match.name,
-                  label: resolveVariableLabel(match.name, kind, variableSettings.variables),
-                  kind
-                });
-                writer.insert(element, cursor);
-                const range = writer.createRangeOn(element);
-                cursor = range.end;
-                if (!modelRangeStart) {
-                  modelRangeStart = range.start;
-                }
-                lastRange = range;
-              } else {
-                writeText(match.raw);
-              }
-              localOffset = match.end;
-            }
-            writeText(value.slice(localOffset));
-            return cursor;
+            const node = writer.createText(value);
+            writer.insert(node, cursor);
+            const range = writer.createRange(cursor, cursor.getShiftedBy(node.offsetSize));
+            trackRange(range);
+            return range.end;
           };
 
           if (hostLoop) {
@@ -1189,7 +1067,7 @@ class TemplateLoopEditing extends Plugin {
             modelCursor = insertFragmentAt(modelCursor, text.slice(offset, match.start), true) || modelCursor;
 
             if (!schema.checkChild(modelCursor.parent, TEMPLATE_LOOP_MODEL)) {
-              modelCursor = insertFragmentAt(modelCursor, match.raw, true) || modelCursor;
+              modelCursor = insertRawText(modelCursor, match.raw);
               offset = match.end;
               continue;
             }
@@ -1254,7 +1132,6 @@ class TemplateLoopUI extends Plugin {
     editor.commands.add('insertTemplateLoop', new InsertTemplateLoopCommand(editor));
     editor.commands.add('toggleTemplateLoopElse', new ToggleTemplateLoopElseCommand(editor));
     editor.commands.add('toggleTemplateLoopLayout', new ToggleTemplateLoopLayoutCommand(editor));
-    editor.commands.add('updateTemplateLoop', new UpdateTemplateLoopCommand(editor));
 
     this._registerInsertDropdown();
     this._registerToolbarButtons();
@@ -1283,30 +1160,59 @@ class TemplateLoopUI extends Plugin {
       const items = new Collection();
       const settings = getLoopSettings(editor);
 
-      settings.variables.forEach(variable => {
-        if (!variable?.name) {
-          return;
-        }
+      const addDisabledLabel = text => {
         items.add({
           type: 'button',
           model: new ViewModel({
             withText: true,
-            label: variable.label || variable.name,
-            collection: variable.name
-          })
-        });
-      });
-
-      if (!items.length) {
-        items.add({
-          type: 'button',
-          model: new ViewModel({
-            withText: true,
-            label: i18n.templateLoopEmpty || '未配置变量列表',
+            label: text,
             isEnabled: false
           })
         });
-      }
+      };
+
+      const addCollectionOption = option => {
+        items.add({
+          type: 'button',
+          model: new ViewModel({
+            withText: true,
+            label: option.label,
+            collection: option.value
+          })
+        });
+      };
+
+      // 与变量下拉一致：循环内集合 / 模版变量 分组
+      const rebuildItems = () => {
+        items.clear();
+        const scoped = getScopedCollections(editor, editor.model.document.selection.focus?.parent).map(entry => ({
+          label: entry.label,
+          value: entry.name
+        }));
+        const globals = buildLoopCollectionOptions(settings.variables);
+
+        if (scoped.length) {
+          addDisabledLabel(i18n.templateLoopScopedGroup || '—— 循环内 ——');
+          scoped.forEach(addCollectionOption);
+        }
+        if (globals.length) {
+          if (scoped.length) {
+            addDisabledLabel(i18n.templateVariableGlobalGroup || '—— 模版变量 ——');
+          }
+          globals.forEach(addCollectionOption);
+        }
+
+        if (!items.length) {
+          addDisabledLabel(i18n.templateLoopEmpty || '未配置可遍历的列表变量');
+        }
+      };
+
+      rebuildItems();
+      dropdown.on('change:isOpen', (evt, name, isOpen) => {
+        if (isOpen) {
+          rebuildItems();
+        }
+      });
 
       addListToDropdown(dropdown, items);
       bindDialogFloatingDropdown(dropdown, editor, 'ck-template-loop-panel');
@@ -1368,26 +1274,6 @@ class TemplateLoopUI extends Plugin {
 
       return button;
     });
-
-    editor.ui.componentFactory.add('editTemplateLoop', locale => {
-      const i18n = editor.config.get('ckeditorI18n') || {};
-      const button = new ButtonView(locale);
-      const command = editor.commands.get('updateTemplateLoop');
-
-      button.set({
-        label: i18n.templateLoopEdit || '编辑循环',
-        withText: true,
-        tooltip: true
-      });
-      button.bind('isEnabled').to(command, 'isEnabled');
-
-      this.listenTo(button, 'execute', () => {
-        const loop = findSelectedLoop(editor.model.document.selection);
-        requestLoopEditor(editor, loop);
-      });
-
-      return button;
-    });
   }
 
   _registerWidgetToolbar() {
@@ -1397,7 +1283,7 @@ class TemplateLoopUI extends Plugin {
 
     widgetToolbarRepository.register('templateLoop', {
       ariaLabel: i18n.templateLoopToolbarAria || '模版循环工具栏',
-      items: ['editTemplateLoop', 'toggleTemplateLoopElse'].concat(getLoopSettings(editor).allowBlock ? ['toggleTemplateLoopLayout'] : []),
+      items: ['toggleTemplateLoopElse'].concat(getLoopSettings(editor).allowBlock ? ['toggleTemplateLoopLayout'] : []),
       getRelatedElement: viewSelection => {
         const selection = editor.model.document.selection;
         const modelElement = findSelectedLoop(selection);

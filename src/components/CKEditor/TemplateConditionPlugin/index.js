@@ -21,8 +21,13 @@ import {
   OPERATOR_EQ,
   OPERATOR_FALSY,
   OPERATOR_FILLED,
+  OPERATOR_GT,
+  OPERATOR_GTE,
+  OPERATOR_LT,
+  OPERATOR_LTE,
   OPERATOR_NEQ,
   OPERATOR_TRUTHY,
+  VALUE_OPERATORS,
   TEMPLATE_CONDITION_BADGE_CLAUSE_MODEL,
   TEMPLATE_CONDITION_BADGE_JOINER_MODEL,
   TEMPLATE_CONDITION_BADGE_MODEL,
@@ -54,14 +59,53 @@ import {
   resolveTemplateConditionSettings,
   unwrapTemplateConditionSpans
 } from './conditionSyntax';
-import { findTemplateMatches, normalizeVariableKind, resolveTemplateVariableSettings, resolveVariableLabel } from '../TemplateVariablePlugin/templateSyntax';
 import { TEMPLATE_VARIABLE_MODEL } from '../TemplateVariablePlugin/constants';
 import ensureTextPosition from '../shared/ensureTextPosition';
+import convertTemplateText, { filterTopLevelMatches } from '../shared/convertTemplateText';
+import { findForMatches } from '@kne/message-template';
+import { buildNestedScopedVariables, findEnclosingLoop } from '../TemplateLoopPlugin/loopContext';
+import {
+  TEMPLATE_LOOP_BLOCK_MODEL,
+  TEMPLATE_LOOP_ELSE_MODEL,
+  TEMPLATE_LOOP_MODEL,
+  TEMPLATE_LOOP_THEN_MODEL
+} from '../TemplateLoopPlugin/constants';
+
+/** 数值字段（长度/序号等）优先比较算子；布尔用真假；字符串用有值/相等 */
+const OPERATORS_BY_VALUE_TYPE = {
+  number: [OPERATOR_GT, OPERATOR_GTE, OPERATOR_LT, OPERATOR_LTE, OPERATOR_EQ, OPERATOR_NEQ],
+  integer: [OPERATOR_GT, OPERATOR_GTE, OPERATOR_LT, OPERATOR_LTE, OPERATOR_EQ, OPERATOR_NEQ],
+  boolean: [OPERATOR_TRUTHY, OPERATOR_FALSY],
+  string: [OPERATOR_TRUTHY, OPERATOR_FALSY, OPERATOR_FILLED, OPERATOR_EMPTY, OPERATOR_EQ, OPERATOR_NEQ]
+};
+
+const operatorNeedsValue = operator => VALUE_OPERATORS.includes(String(operator || '').trim());
+
+const operatorsForSubject = (item, allowed = []) => {
+  // 未声明类型的模版变量按字符串处理；数值（长度/序号）才给比较算子
+  const valueType = item?.valueType || item?.type || 'string';
+  const preferred = OPERATORS_BY_VALUE_TYPE[valueType] || OPERATORS_BY_VALUE_TYPE.string;
+  const next = preferred.filter(op => allowed.includes(op));
+  return next.length ? next : allowed;
+};
 
 const getConditionSettings = editor =>
   resolveTemplateConditionSettings(editor.config.get('templateCondition') || {}, editor.config.get('templateVariable') || {});
 
-const getVariableSettings = editor => resolveTemplateVariableSettings(editor.config.get('templateVariable') || {});
+const INLINE_BRANCH_MODELS = [TEMPLATE_CONDITION_THEN_MODEL, TEMPLATE_CONDITION_ELSE_MODEL, TEMPLATE_LOOP_THEN_MODEL, TEMPLATE_LOOP_ELSE_MODEL];
+
+/** 外层循环的 item.* / forloop.*（内层优先），可作为条件判断字段 */
+const getLoopScopedSubjects = (editor, node) =>
+  buildNestedScopedVariables(node, {
+    variables: editor.config.get('templateLoop')?.variables || [],
+    i18n: editor.config.get('ckeditorI18n') || {}
+  });
+
+/** 条件标签用的变量表：循环内字段显示简短名 */
+const getBadgeVariables = (editor, node) =>
+  getLoopScopedSubjects(editor, node)
+    .map(entry => ({ name: entry.name, label: entry.widgetLabel }))
+    .concat(getConditionSettings(editor).variables);
 
 const boolAttr = value => (value === true || value === 'true' ? 'true' : 'false');
 
@@ -103,7 +147,7 @@ const bindConditionLayoutAttribute = (editor, conversionType) => {
   });
 };
 
-const requestCompareValue = (editor, { defaultValue, onSubmit }) => {
+const requestCompareValue = (editor, { defaultValue, valueType, operator, onSubmit }) => {
   const i18n = editor.config.get('ckeditorI18n') || {};
   const settings = getConditionSettings(editor);
   const open = settings.openCompareValueModal;
@@ -111,9 +155,15 @@ const requestCompareValue = (editor, { defaultValue, onSubmit }) => {
     return;
   }
 
+  // 比较算子（>/≥/</≤）一律按数字输入；其余跟字段 valueType
+  const resolvedType =
+    valueType ||
+    (['gt', 'gte', 'lt', 'lte'].includes(operator) ? 'number' : null);
+
   open({
     title: i18n.templateConditionValuePrompt || '比较值',
     defaultValue: defaultValue ?? '',
+    valueType: resolvedType,
     onSubmit
   });
 };
@@ -130,7 +180,7 @@ const requestConditionEditor = (editor, condition) => {
   open({
     title: i18n.templateConditionEdit || '编辑条件',
     data: { clauses, joiner },
-    variables: settings.variables,
+    variables: getLoopScopedSubjects(editor, condition.parent).concat(settings.variables),
     operators: settings.operators,
     maxClauses: settings.maxClauses,
     operatorLabels: {
@@ -139,7 +189,11 @@ const requestConditionEditor = (editor, condition) => {
       [OPERATOR_FILLED]: i18n.templateConditionOpFilled || '有值',
       [OPERATOR_EMPTY]: i18n.templateConditionOpEmpty || '空值',
       [OPERATOR_EQ]: i18n.templateConditionOpEq || '等于',
-      [OPERATOR_NEQ]: i18n.templateConditionOpNeq || '不等于'
+      [OPERATOR_NEQ]: i18n.templateConditionOpNeq || '不等于',
+      [OPERATOR_GT]: i18n.templateConditionOpGt || '大于',
+      [OPERATOR_GTE]: i18n.templateConditionOpGte || '大于等于',
+      [OPERATOR_LT]: i18n.templateConditionOpLt || '小于',
+      [OPERATOR_LTE]: i18n.templateConditionOpLte || '小于等于'
     },
     i18n,
     onSubmit: next => {
@@ -316,45 +370,14 @@ const fillBlockBranch = (editor, conversionApi, branch, nodes) => {
     return;
   }
   const writer = conversionApi.writer;
-  const variableSettings = getVariableSettings(editor);
   writer.remove(writer.createRangeIn(branch));
   let cursor = writer.createPositionAt(branch, 0);
-
-  const insertText = (paragraph, value) => {
-    const matches = findTemplateMatches(value);
-    if (!matches.length) {
-      writer.insert(writer.createText(value), paragraph, 0);
-      return;
-    }
-    let offset = 0;
-    let position = writer.createPositionAt(paragraph, 0);
-    matches.forEach(match => {
-      const before = value.slice(offset, match.start);
-      if (before) {
-        writer.insert(writer.createText(before), position);
-        position = writer.createPositionAt(paragraph, 'end');
-      }
-      const kind = normalizeVariableKind(match.kind);
-      const variable = writer.createElement(TEMPLATE_VARIABLE_MODEL, {
-        name: match.name,
-        label: resolveVariableLabel(match.name, kind, variableSettings.variables),
-        kind
-      });
-      writer.insert(variable, position);
-      position = writer.createPositionAfter(variable);
-      offset = match.end;
-    });
-    const after = value.slice(offset);
-    if (after) {
-      writer.insert(writer.createText(after), position);
-    }
-  };
 
   nodes.forEach(node => {
     if (typeof node === 'string') {
       const paragraph = writer.createElement('paragraph');
       writer.insert(paragraph, cursor);
-      insertText(paragraph, node);
+      convertTemplateText(editor, conversionApi, writer.createPositionAt(paragraph, 0), node);
       cursor = writer.createPositionAfter(paragraph);
       return;
     }
@@ -415,7 +438,7 @@ const findNearestConditionHost = branchNames => {
 
 const flattenBranchToInline = (writer, source, target) => {
   const absorb = node => {
-    // 块级 → 行内：丢掉段落换行 / softBreak，只留文字、变量和行内嵌套条件
+    // 块级 → 行内：丢掉段落换行 / softBreak，只留文字、变量和行内嵌套条件 / 循环
     if (node.is('element') && node.name === 'softBreak') {
       return;
     }
@@ -426,19 +449,15 @@ const flattenBranchToInline = (writer, source, target) => {
     if (!node.is('element')) {
       return;
     }
-    if (node.name === TEMPLATE_CONDITION_MODEL) {
+    if (node.name === TEMPLATE_CONDITION_MODEL || node.name === TEMPLATE_LOOP_MODEL) {
       appendNodeCopy(writer, node, target);
       return;
     }
-    if (node.name === TEMPLATE_CONDITION_BLOCK_MODEL) {
-      const thenEl = Array.from(node.getChildren()).find(child => child.is('element', TEMPLATE_CONDITION_THEN_MODEL));
-      const elseEl = Array.from(node.getChildren()).find(child => child.is('element', TEMPLATE_CONDITION_ELSE_MODEL));
-      if (thenEl) {
-        Array.from(thenEl.getChildren()).forEach(absorb);
-      }
-      if (elseEl) {
-        Array.from(elseEl.getChildren()).forEach(absorb);
-      }
+    if (node.name === TEMPLATE_CONDITION_BLOCK_MODEL || node.name === TEMPLATE_LOOP_BLOCK_MODEL) {
+      const branchNames = [TEMPLATE_CONDITION_THEN_MODEL, TEMPLATE_CONDITION_ELSE_MODEL, TEMPLATE_LOOP_THEN_MODEL, TEMPLATE_LOOP_ELSE_MODEL];
+      Array.from(node.getChildren())
+        .filter(child => child.is('element') && branchNames.includes(child.name))
+        .forEach(branch => Array.from(branch.getChildren()).forEach(absorb));
       return;
     }
     Array.from(node.getChildren()).forEach(absorb);
@@ -567,12 +586,7 @@ class InsertTemplateConditionCommand extends Command {
         break;
       }
       if (node.is?.('element', TEMPLATE_CONDITION_THEN_MODEL) || node.is?.('element', TEMPLATE_CONDITION_ELSE_MODEL)) {
-        const host = node.parent;
-        if (host?.is?.('element', TEMPLATE_CONDITION_MODEL)) {
-          nestingBlocked = true;
-          break;
-        }
-        if (host?.is?.('element', TEMPLATE_CONDITION_BLOCK_MODEL)) {
+        if (isConditionElement(node.parent)) {
           nestingBlocked = !settings.allowNesting;
           break;
         }
@@ -672,7 +686,7 @@ class UpdateTemplateConditionCommand extends Command {
 
       const badge = Array.from(condition.getChildren()).find(child => child.is('element', TEMPLATE_CONDITION_BADGE_MODEL));
       if (badge) {
-        syncConditionBadge(writer, badge, nextAttrs, settings.variables);
+        syncConditionBadge(writer, badge, nextAttrs, getBadgeVariables(editor, condition));
       }
     });
   }
@@ -724,8 +738,10 @@ class ToggleTemplateConditionLayoutCommand extends Command {
   refresh() {
     const condition = findSelectedCondition(this.editor.model.document.selection);
     const isBlock = !!condition?.is('element', TEMPLATE_CONDITION_BLOCK_MODEL);
-    // allowBlock=false 时只允许把已有块级转回行内
-    this.isEnabled = !!condition && !this.editor.isReadOnly && (isBlock || getConditionSettings(this.editor).allowBlock);
+    // allowBlock=false 时只允许把已有块级转回行内；行内分支里只能放行内内容
+    const inInlineBranch = !!condition && INLINE_BRANCH_MODELS.includes(condition.parent?.name);
+    this.isEnabled =
+      !!condition && !this.editor.isReadOnly && (isBlock || (getConditionSettings(this.editor).allowBlock && !inInlineBranch));
     this.value = isBlock;
   }
 }
@@ -822,19 +838,19 @@ class TemplateConditionEditing extends Plugin {
       });
     }
 
-    const inlineBranchChildren = new Set(['$text', TEMPLATE_VARIABLE_MODEL, 'softBreak']);
+    const inlineBranchChildren = new Set(['$text', TEMPLATE_VARIABLE_MODEL, 'softBreak', TEMPLATE_CONDITION_MODEL, TEMPLATE_LOOP_MODEL]);
     schema.addChildCheck((context, childDefinition) => {
       const names = Array.from(context.getNames());
       const childName = childDefinition.name;
       const host = findNearestConditionHost(names);
       const isConditionChild = childName === TEMPLATE_CONDITION_MODEL || childName === TEMPLATE_CONDITION_BLOCK_MODEL;
 
-      // 行内条件分支禁止再套条件；块级分支在 allowNesting 时允许（含嵌套块级 / 段落内行内）
+      // allowNesting 时可再套条件；行内条件里只能是行内条件
       if (host && isConditionChild) {
-        if (host.conditionName === TEMPLATE_CONDITION_MODEL) {
+        if (host.conditionName === TEMPLATE_CONDITION_MODEL && childName !== TEMPLATE_CONDITION_MODEL) {
           return false;
         }
-        if (host.conditionName === TEMPLATE_CONDITION_BLOCK_MODEL && !getConditionSettings(this.editor).allowNesting) {
+        if (!getConditionSettings(this.editor).allowNesting) {
           return false;
         }
       }
@@ -893,13 +909,14 @@ class TemplateConditionEditing extends Plugin {
           let elseSep = children.find(child => child.is('element', TEMPLATE_CONDITION_ELSE_SEP_MODEL));
           let elseEl = children.find(child => child.is('element', TEMPLATE_CONDITION_ELSE_MODEL));
 
+          const badgeVariables = getBadgeVariables(editor, item);
           if (!badge) {
             badge = writer.createElement(TEMPLATE_CONDITION_BADGE_MODEL);
-            syncConditionBadge(writer, badge, clauseState, settings.variables);
+            syncConditionBadge(writer, badge, clauseState, badgeVariables);
             writer.insert(badge, item, 0);
             changed = true;
-          } else if (readBadgeSignature(badge) !== expectedBadgeSignature(clauseState, settings.variables)) {
-            syncConditionBadge(writer, badge, clauseState, settings.variables);
+          } else if (readBadgeSignature(badge) !== expectedBadgeSignature(clauseState, badgeVariables)) {
+            syncConditionBadge(writer, badge, clauseState, badgeVariables);
             changed = true;
           }
 
@@ -1224,7 +1241,7 @@ class TemplateConditionEditing extends Plugin {
           }
 
           const text = viewItem.data;
-          const matches = findConditionMatches(text);
+          const matches = filterTopLevelMatches(findConditionMatches(text), findForMatches(text));
           if (!matches.length) {
             return;
           }
@@ -1234,7 +1251,6 @@ class TemplateConditionEditing extends Plugin {
           }
 
           const settings = getConditionSettings(editor);
-          const variableSettings = getVariableSettings(editor);
           let modelCursor = data.modelCursor;
           const hostCondition = modelCursor.parent?.is?.('element', TEMPLATE_CONDITION_MODEL) ? modelCursor.parent : null;
           if (!hostCondition && !schema.checkChild(modelCursor.parent, '$text')) {
@@ -1244,72 +1260,34 @@ class TemplateConditionEditing extends Plugin {
           let lastRange = null;
           let offset = 0;
 
+          const trackRange = range => {
+            if (!range || range.isCollapsed) {
+              return;
+            }
+            if (!modelRangeStart) {
+              modelRangeStart = range.start;
+            }
+            lastRange = range;
+          };
+
+          // 分支与前后文本交回 upcast，嵌套的行内循环 / 条件和变量由各自转换器识别
           const insertFragmentAt = (targetParentOrCursor, value, asCursor) => {
-            if (!value) {
-              return asCursor ? targetParentOrCursor : null;
-            }
-            if (/<br\s*\/?>/i.test(value)) {
-              const parts = value.split(/<br\s*\/?>/i);
-              let cursor = asCursor ? targetParentOrCursor : writer.createPositionAt(targetParentOrCursor, 'end');
-              parts.forEach((part, index) => {
-                if (index > 0 && schema.checkChild(cursor.parent, 'softBreak')) {
-                  const lineBreak = writer.createElement('softBreak');
-                  writer.insert(lineBreak, cursor);
-                  cursor = writer.createPositionAfter(lineBreak);
-                }
-                cursor = insertFragmentAt(cursor, part, true) || cursor;
-              });
+            const cursor = asCursor ? targetParentOrCursor : writer.createPositionAt(targetParentOrCursor, 'end');
+            const result = convertTemplateText(editor, conversionApi, cursor, value);
+            trackRange(result.modelRange);
+            return result.modelCursor;
+          };
+
+          // 当前位置放不下条件时原样保留文本，不能再交回 upcast（会被同一转换器反复匹配）
+          const insertRawText = (cursor, value) => {
+            if (!value || !schema.checkChild(cursor.parent, '$text')) {
               return cursor;
             }
-            let cursor = asCursor ? targetParentOrCursor : writer.createPositionAt(targetParentOrCursor, 'end');
-            const varMatches = findTemplateMatches(value);
-
-            const writeText = chunk => {
-              if (!chunk) {
-                return;
-              }
-              if (!schema.checkChild(cursor, '$text') && !schema.checkChild(cursor.parent, '$text')) {
-                return;
-              }
-              const node = writer.createText(chunk);
-              writer.insert(node, cursor);
-              const range = writer.createRange(cursor, cursor.getShiftedBy(node.offsetSize));
-              cursor = range.end;
-              if (!modelRangeStart) {
-                modelRangeStart = range.start;
-              }
-              lastRange = range;
-            };
-
-            if (!varMatches.length) {
-              writeText(value);
-              return cursor;
-            }
-
-            let localOffset = 0;
-            for (const match of varMatches) {
-              writeText(value.slice(localOffset, match.start));
-              if (schema.checkChild(cursor.parent, TEMPLATE_VARIABLE_MODEL)) {
-                const kind = normalizeVariableKind(match.kind);
-                const element = writer.createElement(TEMPLATE_VARIABLE_MODEL, {
-                  name: match.name,
-                  label: resolveVariableLabel(match.name, kind, variableSettings.variables),
-                  kind
-                });
-                writer.insert(element, cursor);
-                const range = writer.createRangeOn(element);
-                cursor = range.end;
-                if (!modelRangeStart) {
-                  modelRangeStart = range.start;
-                }
-                lastRange = range;
-              } else {
-                writeText(match.raw);
-              }
-              localOffset = match.end;
-            }
-            writeText(value.slice(localOffset));
-            return cursor;
+            const node = writer.createText(value);
+            writer.insert(node, cursor);
+            const range = writer.createRange(cursor, cursor.getShiftedBy(node.offsetSize));
+            trackRange(range);
+            return range.end;
           };
 
           if (hostCondition) {
@@ -1335,7 +1313,7 @@ class TemplateConditionEditing extends Plugin {
             modelCursor = insertFragmentAt(modelCursor, text.slice(offset, match.start), true) || modelCursor;
 
             if (!schema.checkChild(modelCursor.parent, TEMPLATE_CONDITION_MODEL)) {
-              modelCursor = insertFragmentAt(modelCursor, match.raw, true) || modelCursor;
+              modelCursor = insertRawText(modelCursor, match.raw);
               offset = match.end;
               continue;
             }
@@ -1438,53 +1416,94 @@ class TemplateConditionUI extends Plugin {
         [OPERATOR_FILLED]: i18n.templateConditionOpFilled || '有值',
         [OPERATOR_EMPTY]: i18n.templateConditionOpEmpty || '空值',
         [OPERATOR_EQ]: i18n.templateConditionOpEq || '等于',
-        [OPERATOR_NEQ]: i18n.templateConditionOpNeq || '不等于'
+        [OPERATOR_NEQ]: i18n.templateConditionOpNeq || '不等于',
+        [OPERATOR_GT]: i18n.templateConditionOpGt || '大于',
+        [OPERATOR_GTE]: i18n.templateConditionOpGte || '大于等于',
+        [OPERATOR_LT]: i18n.templateConditionOpLt || '小于',
+        [OPERATOR_LTE]: i18n.templateConditionOpLte || '小于等于'
       };
 
-      settings.variables.forEach(item => {
-        if (!item?.name) {
-          return;
-        }
-        settings.operators.forEach(op => {
-          if (!operatorLabels[op]) {
-            return;
-          }
-          const needsValue = op === OPERATOR_EQ || op === OPERATOR_NEQ;
-          items.add({
-            type: 'button',
-            model: new ViewModel({
-              withText: true,
-              label: `${item.label || item.name} · ${operatorLabels[op]}${needsValue ? '…' : ''}`,
-              subject: item.name,
-              operator: op,
-              needsValue
-            })
-          });
-        });
-      });
-
-      if (!items.length) {
+      const addDisabledLabel = text => {
         items.add({
           type: 'button',
           model: new ViewModel({
             withText: true,
-            label: i18n.templateConditionEmpty || '未配置变量列表',
+            label: text,
             isEnabled: false
           })
         });
-      }
+      };
+
+      const addSubjectOperators = item => {
+        if (!item?.name) {
+          return;
+        }
+        // 按变量分隔：先挂变量名作分组头，再列该变量的算子（数值字段用比较算子）
+        addDisabledLabel(item.label || item.name);
+        operatorsForSubject(item, settings.operators).forEach(op => {
+          if (!operatorLabels[op]) {
+            return;
+          }
+          const needsValue = operatorNeedsValue(op);
+          items.add({
+            type: 'button',
+            model: new ViewModel({
+              withText: true,
+              label: `${operatorLabels[op]}${needsValue ? '…' : ''}`,
+              subject: item.name,
+              operator: op,
+              needsValue,
+              valueType: item.valueType || item.type || null
+            })
+          });
+        });
+      };
+
+      const rebuildItems = () => {
+        items.clear();
+        const selection = editor.model.document.selection;
+        // 与变量下拉一致：优先找包围循环，再回退到选中元素 / 光标父节点
+        const scopedAnchor =
+          findEnclosingLoop(selection) || selection.getSelectedElement?.() || selection.focus?.parent;
+        const scoped = getLoopScopedSubjects(editor, scopedAnchor);
+        const globals = settings.variables.filter(item => item?.name);
+
+        if (scoped.length) {
+          addDisabledLabel(i18n.templateLoopScopedGroup || '—— 循环内 ——');
+          scoped.forEach(addSubjectOperators);
+        }
+        if (globals.length) {
+          if (scoped.length) {
+            addDisabledLabel(i18n.templateVariableGlobalGroup || '—— 模版变量 ——');
+          }
+          globals.forEach(addSubjectOperators);
+        }
+
+        if (!items.length) {
+          addDisabledLabel(i18n.templateConditionEmpty || '未配置变量列表');
+        }
+      };
+
+      rebuildItems();
+      dropdown.on('change:isOpen', (evt, name, isOpen) => {
+        if (isOpen) {
+          rebuildItems();
+        }
+      });
 
       addListToDropdown(dropdown, items);
       bindDialogFloatingDropdown(dropdown, editor, 'ck-template-condition-panel');
 
       this.listenTo(dropdown, 'execute', evt => {
-        const { subject, operator, needsValue, isEnabled } = evt.source;
+        const { subject, operator, needsValue, valueType, isEnabled } = evt.source;
         if (isEnabled === false || !subject) {
           return;
         }
         let value = '';
         if (needsValue) {
           requestCompareValue(editor, {
+            valueType,
+            operator,
             onSubmit: nextValue => {
               editor.execute('insertTemplateCondition', { subject, operator, value: nextValue, hasElse: false });
               editor.editing.view.focus();

@@ -1,3 +1,28 @@
+import {
+  TEMPLATE_CONDITION_CLASS,
+  TEMPLATE_CONDITION_SUBJECT_ATTR,
+  TEMPLATE_CONDITION_OPERATOR_ATTR,
+  TEMPLATE_CONDITION_VALUE_ATTR,
+  TEMPLATE_CONDITION_CLAUSES_ATTR,
+  TEMPLATE_CONDITION_JOINER_ATTR,
+  TEMPLATE_CONDITION_HAS_ELSE_ATTR,
+  TEMPLATE_CONDITION_LAYOUT_ATTR,
+  LAYOUT_INLINE,
+  LAYOUT_BLOCK,
+  CONDITION_LAYOUT_BLOCK_MARKER,
+  OPERATOR_TRUTHY,
+  OPERATOR_FALSY,
+  OPERATOR_FILLED,
+  OPERATOR_EMPTY,
+  OPERATOR_EQ,
+  OPERATOR_NEQ,
+  JOINER_AND,
+  JOINER_OR,
+  DEFAULT_JOINER,
+  DEFAULT_MAX_CLAUSES,
+  DEFAULT_OPERATORS as PKG_DEFAULT_OPERATORS
+} from '@kne/message-template';
+
 export {
   TEMPLATE_CONDITION_CLASS,
   TEMPLATE_CONDITION_SUBJECT_ATTR,
@@ -16,12 +41,25 @@ export {
   OPERATOR_EMPTY,
   OPERATOR_EQ,
   OPERATOR_NEQ,
-  DEFAULT_OPERATORS,
   JOINER_AND,
   JOINER_OR,
   DEFAULT_JOINER,
   DEFAULT_MAX_CLAUSES
-} from '@kne/message-template';
+};
+
+/** 比较算子（与 @kne/message-template 对齐；本地声明避免旧版包未导出时编辑器挂掉） */
+export const OPERATOR_GT = 'gt';
+export const OPERATOR_GTE = 'gte';
+export const OPERATOR_LT = 'lt';
+export const OPERATOR_LTE = 'lte';
+
+/** 需要右侧比较值的算子 */
+export const VALUE_OPERATORS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'];
+
+/** 默认算子列表（在包默认值上补齐比较算子） */
+export const DEFAULT_OPERATORS = Array.from(
+  new Set([...(Array.isArray(PKG_DEFAULT_OPERATORS) ? PKG_DEFAULT_OPERATORS : []), ...VALUE_OPERATORS])
+);
 
 /** Model 元素名 */
 export const TEMPLATE_CONDITION_MODEL = 'templateCondition';

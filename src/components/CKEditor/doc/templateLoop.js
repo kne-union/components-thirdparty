@@ -5,8 +5,19 @@ const { Title, Paragraph, Text } = Typography;
 
 const templateVariableConfig = {
   variables: [
-    { name: 'userName', label: '用户名' },
-    { name: 'roles', label: '岗位列表' }
+    { name: 'userName', label: '用户名' }
+  ]
+};
+
+const templateLoopConfig = {
+  allowElse: true,
+  allowNesting: true,
+  variables: [
+    {
+      name: 'roles',
+      label: '岗位列表',
+      itemSchema: { type: 'object', properties: { name: { type: 'string', title: '岗位名' } } }
+    }
   ]
 };
 
@@ -22,7 +33,7 @@ const BaseExample = () => {
           <div>
             <Title level={4}>邮件模版循环</Title>
             <Paragraph type="secondary">
-              工具栏「循环」按集合变量插入 <Text code>{'{% for item in collection %}'}</Text> 壳；选中后浮动条可编辑循环项/集合、切换空集合分支，或切成块级。
+              工具栏「循环」按集合变量插入 <Text code>{'{% for item in collection %}'}</Text> 壳；选中后浮动条可切换空集合分支，或切成块级；要换列表请删除后重新插入。
               <Text code>getData</Text> 在循环最外层保留 <Text code>data-template-loop-*</Text>，内部是 Liquid for / endfor。
             </Paragraph>
           </div>
@@ -33,7 +44,7 @@ const BaseExample = () => {
               toolbar: { items: EMAIL_TOOLBAR_ITEMS },
               style: { definitions: EMAIL_STYLE_DEFINITIONS },
               templateVariable: templateVariableConfig,
-              templateLoop: { allowElse: true, allowNesting: true }
+              templateLoop: templateLoopConfig
             }}
           />
           <Divider orientation="left">getData / onChange 原始内容</Divider>

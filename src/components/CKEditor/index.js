@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { message } from 'antd';
 import { CKEditor as CKEditor5 } from '@ckeditor/ckeditor5-react';
 import { ClassicEditor } from 'ckeditor5';
@@ -75,6 +75,7 @@ import EchartPlugin from './EchartPlugin';
 import TemplateVariablePlugin from './TemplateVariablePlugin';
 import TemplateConditionPlugin from './TemplateConditionPlugin';
 import TemplateLoopPlugin from './TemplateLoopPlugin';
+import { normalizeBlockLoopHtml } from './TemplateLoopPlugin/loopSyntax';
 import FormCreatorPlugin from './FormCreatorPlugin';
 import EmailStylePlugin from './emailStylePlugin';
 import DialogToolbarLayoutPlugin from './dialogToolbarLayout';
@@ -545,7 +546,6 @@ const CKEditorFieldView = withLocale(
     model3d: model3dProp,
     openCompareValueModal,
     openConditionEditorModal,
-    openLoopEditorModal,
     markdownOptions,
     onBlur,
     onFocus,
@@ -639,10 +639,6 @@ const CKEditorFieldView = withLocale(
           openCompareValueModal,
           openConditionEditorModal
         };
-        merged.templateLoop = {
-          ...(merged.templateLoop || {}),
-          openLoopEditorModal
-        };
         return merged;
       }
 
@@ -679,7 +675,9 @@ const CKEditorFieldView = withLocale(
           getOptions: () => markdownRenderOptionsRef.current
         }
       };
-    }, [isMarkdown, config, liveComponentConfig, formCreatorConfig, model3dConfig, ckeditorI18n, openCompareValueModal, openConditionEditorModal, openLoopEditorModal, themeToken, locale]);
+    }, [isMarkdown, config, liveComponentConfig, formCreatorConfig, model3dConfig, ckeditorI18n, openCompareValueModal, openConditionEditorModal, themeToken, locale]);
+
+    const editorData = useMemo(() => (isMarkdown ? value : normalizeBlockLoopHtml(value)), [isMarkdown, value]);
 
     const wrapperStyle = useMemo(() => {
       if (!measuredToolbarDropdownMaxWidth) {
@@ -697,7 +695,7 @@ const CKEditorFieldView = withLocale(
         <CKEditor5
           editor={ClassicEditor}
           disabled={readOnly}
-          data={value}
+          data={editorData}
           config={merge({}, editorConfig, {
             licenseKey: 'GPL',
             plugins,
@@ -749,32 +747,62 @@ const CKEditorFieldView = withLocale(
   }
 );
 
+const isNumberValueType = valueType => valueType === 'number' || valueType === 'integer';
+const isNumericCompareOperator = op => ['gt', 'gte', 'lt', 'lte'].includes(String(op || '').trim());
+const operatorNeedsCompareValue = op => ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'].includes(String(op || '').trim());
+
 const CKEditorField = createWithRemoteLoader({
-  modules: ['components-core:FormInfo', 'components-core:FormInfo@useFormModal', 'components-core:FormInfo@TableList']
+  modules: [
+    'components-core:FormInfo',
+    'components-core:FormInfo@useFormModal',
+    'components-core:FormInfo@TableList',
+    'components-core:FormInfo@useGroup'
+  ]
 })(({ remoteModules, ...props }) => {
-  const [FormInfo, useFormModal, TableList] = remoteModules;
+  const [FormInfo, useFormModal, TableList, useGroup] = remoteModules;
   const formModal = useFormModal();
   const TableListComponent = TableList || FormInfo?.TableList;
-  const openCompareValueModal = useRefCallback(({ title, defaultValue, onSubmit }) => {
-    const { Input } = FormInfo.fields;
+  const useGroupHook = typeof useGroup === 'function' ? useGroup : () => null;
+
+  const openCompareValueModal = useRefCallback(({ title, defaultValue, valueType, onSubmit }) => {
+    const { Input, InputNumber } = FormInfo.fields;
+    const numeric = isNumberValueType(valueType);
+    const ValueField = numeric ? InputNumber : Input;
+    const initial =
+      numeric && defaultValue !== '' && defaultValue != null && !Number.isNaN(Number(defaultValue))
+        ? Number(defaultValue)
+        : defaultValue ?? (numeric ? undefined : '');
     const modalApi = formModal({
       title: title || '比较值',
       size: 'small',
       zIndex: resolveNestedOverlayZIndex(),
       formProps: {
-        data: { value: defaultValue ?? '' },
+        data: { value: initial },
         onSubmit: data => {
-          onSubmit?.(String(data?.value ?? ''));
+          const raw = data?.value;
+          onSubmit?.(raw == null || raw === '' ? '' : String(raw));
           modalApi.close();
         }
       },
-      children: <FormInfo column={1} list={[<Input name="value" label={title || '比较值'} rule="REQ" />]} />
+      children: (
+        <FormInfo
+          column={1}
+          list={[
+            <ValueField
+              name="value"
+              label={title || '比较值'}
+              rule="REQ"
+              {...(numeric ? { style: { width: '100%' } } : null)}
+            />
+          ]}
+        />
+      )
     });
   });
 
   const openConditionEditorModal = useRefCallback(
     ({ title, data, variables, operators, operatorLabels, maxClauses, i18n, onSubmit }) => {
-      const { Input, Select } = FormInfo.fields;
+      const { Input, InputNumber, Select } = FormInfo.fields;
       const joinerLabel = i18n?.templateConditionJoinerLabel || '连接方式';
       const clausesLabel = i18n?.templateConditionClausesLabel || '条件列表';
       const addText = i18n?.templateConditionAddClause || '添加条件';
@@ -785,6 +813,9 @@ const CKEditorField = createWithRemoteLoader({
       const variableOptions = (variables || [])
         .filter(item => item?.name)
         .map(item => ({ label: item.label || item.name, value: item.name }));
+      const valueTypeBySubject = Object.fromEntries(
+        (variables || []).filter(item => item?.name).map(item => [item.name, item.valueType || item.type || null])
+      );
       const operatorOptions = (operators || []).map(op => ({
         label: operatorLabels?.[op] || op,
         value: op
@@ -794,12 +825,27 @@ const CKEditorField = createWithRemoteLoader({
         { label: i18n?.templateConditionJoinerOr || '或', value: 'or' }
       ];
 
+      const toClauseValue = (value, numeric) => {
+        if (value == null || value === '') {
+          return numeric ? undefined : '';
+        }
+        if (numeric) {
+          const n = Number(value);
+          return Number.isNaN(n) ? undefined : n;
+        }
+        return String(value);
+      };
+
       const initialClauses = Array.isArray(data?.clauses) && data.clauses.length
-        ? data.clauses.map(item => ({
-            subject: item.subject || variableOptions[0]?.value || '',
-            operator: item.operator || 'filled',
-            value: item.value ?? ''
-          }))
+        ? data.clauses.map(item => {
+            const subject = item.subject || variableOptions[0]?.value || '';
+            const operator = item.operator || 'filled';
+            return {
+              subject,
+              operator,
+              value: toClauseValue(item.value, isNumericCompareOperator(operator))
+            };
+          })
         : [
             {
               subject: variableOptions[0]?.value || '',
@@ -807,6 +853,79 @@ const CKEditorField = createWithRemoteLoader({
               value: ''
             }
           ];
+
+      /**
+       * 比较值按算子切换：大于/小于类 InputNumber，等于/不等于 Input，其余（为真/为假/有值/空值）不显示。
+       * 自己订阅 form:field:set-value，不依赖 TableList 是否重造 list。
+       */
+      const ClauseCompareValue = ({ name, label, namePrefix }) => {
+        const group = useGroupHook();
+        const formCtx = FormInfo.useFormContext() || {};
+        const { openApi, emitter } = formCtx;
+        const [, setTick] = useState(0);
+        useEffect(() => {
+          if (!emitter?.addListener) {
+            return undefined;
+          }
+          const refresh = () => setTick(n => n + 1);
+          const tokens = ['form:field:set-value', 'form:set-fields', 'form:reset'].map(eventName =>
+            emitter.addListener(eventName, refresh)
+          );
+          return () => {
+            tokens.forEach(token => token && token.remove());
+          };
+        }, [emitter]);
+
+        const index = namePrefix != null ? 0 : Number.isInteger(group?.index) ? group.index : 0;
+        const fromForm = openApi?.data?.clauses?.[index] || {};
+        const fallback = initialClauses[index] || initialClauses[0] || {};
+        const subject = fromForm.subject || fallback.subject || '';
+        const operator = String(fromForm.operator || fallback.operator || '').trim();
+        const valueType = valueTypeBySubject[subject];
+        const needsValue = valueType !== 'boolean' && operatorNeedsCompareValue(operator);
+        if (!needsValue) {
+          return null;
+        }
+        if (isNumericCompareOperator(operator) && InputNumber) {
+          return <InputNumber name={name} label={label} rule="REQ" mode="spinner" style={{ width: '100%' }} />;
+        }
+        return <Input name={name} label={label} rule="REQ" />;
+      };
+
+      const ConditionEditorBody = () => (
+        <Fragment>
+          <FormInfo
+            column={1}
+            list={[
+              <Select name="joiner" label={joinerLabel} rule="REQ" options={joinerOptions} />
+            ]}
+          />
+          {TableListComponent ? (
+            <TableListComponent
+              name="clauses"
+              title={clausesLabel}
+              minLength={1}
+              maxLength={maxClauses || 5}
+              addText={addText}
+              list={[
+                <Select name="subject" fieldKey="subject" label={variableLabel} rule="REQ" options={variableOptions} />,
+                <Select name="operator" fieldKey="operator" label={operatorLabel} rule="REQ" options={operatorOptions} />,
+                <ClauseCompareValue name="value" fieldKey="value" label={valueLabel} />
+              ]}
+            />
+          ) : (
+            <FormInfo
+              title={clausesLabel}
+              column={1}
+              list={[
+                <Select name="clauses.0.subject" label={variableLabel} rule="REQ" options={variableOptions} />,
+                <Select name="clauses.0.operator" label={operatorLabel} rule="REQ" options={operatorOptions} />,
+                <ClauseCompareValue name="clauses.0.value" label={valueLabel} namePrefix="clauses.0" />
+              ]}
+            />
+          )}
+        </Fragment>
+      );
 
       const modalApi = formModal({
         title: title || i18n?.templateConditionEdit || '编辑条件',
@@ -818,171 +937,45 @@ const CKEditorField = createWithRemoteLoader({
             clauses: initialClauses
           },
           onSubmit: formData => {
-            const needsValue = op => op === 'eq' || op === 'neq';
             const clauses = (Array.isArray(formData?.clauses) ? formData.clauses : [])
               .map(item => {
                 const operator = item?.operator || 'filled';
+                const subject = String(item?.subject || '').trim();
+                const needsValue =
+                  valueTypeBySubject[subject] !== 'boolean' && operatorNeedsCompareValue(operator);
                 return {
-                  subject: String(item?.subject || '').trim(),
+                  subject,
                   operator,
-                  value: needsValue(operator) ? (item?.value == null ? '' : String(item.value)) : ''
+                  needsValue,
+                  value: needsValue ? (item?.value == null ? '' : String(item.value)) : ''
                 };
               })
               .filter(item => item.subject);
             if (!clauses.length) {
               return false;
             }
-            const missingValue = clauses.find(item => needsValue(item.operator) && !String(item.value || '').trim());
+            const missingValue = clauses.find(item => item.needsValue && !String(item.value || '').trim());
             if (missingValue) {
               message.error(i18n?.templateConditionValueRequired || '请填写比较值');
               return false;
             }
             onSubmit?.({
               joiner: formData?.joiner === 'or' ? 'or' : 'and',
-              clauses
+              clauses: clauses.map(({ needsValue, ...item }) => item)
             });
             modalApi.close();
           }
         },
-        children: (
-          <Fragment>
-            <FormInfo
-              column={1}
-              list={[
-                <Select name="joiner" label={joinerLabel} rule="REQ" options={joinerOptions} />
-              ]}
-            />
-            {TableListComponent ? (
-              <TableListComponent
-                name="clauses"
-                title={clausesLabel}
-                minLength={1}
-                maxLength={maxClauses || 5}
-                addText={addText}
-                list={[
-                  <Select name="subject" fieldKey="subject" label={variableLabel} rule="REQ" options={variableOptions} />,
-                  <Select
-                    name="operator"
-                    fieldKey="operator"
-                    label={operatorLabel}
-                    rule="REQ"
-                    options={operatorOptions}
-                    onChange={(value, contextApi) => {
-                      if (value === 'eq' || value === 'neq') {
-                        return;
-                      }
-                      const index = contextApi?.groupArgs?.[0]?.index;
-                      if (index == null || typeof contextApi?.openApi?.setFieldValue !== 'function') {
-                        return;
-                      }
-                      contextApi.openApi.setFieldValue({ name: 'value', groupName: 'clauses', groupIndex: index }, '');
-                    }}
-                  />,
-                  <Input
-                    name="value"
-                    fieldKey="value"
-                    label={valueLabel}
-                    setExtraProps={({ props, contextApi }) => {
-                      const index = contextApi?.groupArgs?.[0]?.index;
-                      const op = contextApi?.formData?.clauses?.[index]?.operator;
-                      const needsValue = op === 'eq' || op === 'neq';
-                      return {
-                        ...props,
-                        disabled: !needsValue
-                      };
-                    }}
-                  />
-                ]}
-              />
-            ) : (
-              <FormInfo
-                title={clausesLabel}
-                column={1}
-                list={[
-                  <Select name="clauses.0.subject" label={variableLabel} rule="REQ" options={variableOptions} />,
-                  <Select
-                    name="clauses.0.operator"
-                    label={operatorLabel}
-                    rule="REQ"
-                    options={operatorOptions}
-                    onChange={(value, contextApi) => {
-                      if (value === 'eq' || value === 'neq') {
-                        return;
-                      }
-                      if (typeof contextApi?.openApi?.setFieldValue !== 'function') {
-                        return;
-                      }
-                      contextApi.openApi.setFieldValue({ name: 'clauses.0.value' }, '');
-                    }}
-                  />,
-                  <Input
-                    name="clauses.0.value"
-                    label={valueLabel}
-                    setExtraProps={({ props, contextApi }) => {
-                      const op = contextApi?.formData?.clauses?.[0]?.operator;
-                      const needsValue = op === 'eq' || op === 'neq';
-                      return {
-                        ...props,
-                        disabled: !needsValue
-                      };
-                    }}
-                  />
-                ]}
-              />
-            )}
-          </Fragment>
-        )
+        children: <ConditionEditorBody />
       });
     }
   );
-
-  const openLoopEditorModal = useRefCallback(({ title, data, variables, i18n, onSubmit }) => {
-    const { Input, Select } = FormInfo.fields;
-    const variableOptions = (variables || [])
-      .filter(item => item?.name)
-      .map(item => ({ label: item.label || item.name, value: item.name }));
-    const modalApi = formModal({
-      title: title || i18n?.templateLoopEdit || '编辑循环',
-      size: 'small',
-      zIndex: resolveNestedOverlayZIndex(),
-      formProps: {
-        data: {
-          item: data?.item || 'item',
-          collection: data?.collection || variableOptions[0]?.value || ''
-        },
-        onSubmit: formData => {
-          const item = String(formData?.item || '').trim();
-          const collection = String(formData?.collection || '').trim();
-          if (!item || !collection) {
-            message.error(i18n?.templateLoopFieldsRequired || '请填写循环项与集合变量');
-            return false;
-          }
-          if (!/^[A-Za-z_]\w*$/.test(item)) {
-            message.error(i18n?.templateLoopItemInvalid || '循环项须为合法标识符');
-            return false;
-          }
-          onSubmit?.({ item, collection });
-          modalApi.close();
-        }
-      },
-      children: (
-        <FormInfo
-          column={1}
-          list={[
-            <Input name="item" label={i18n?.templateLoopItemLabel || '循环项'} rule="REQ" />,
-            <Select name="collection" label={i18n?.templateLoopCollectionLabel || '集合变量'} rule="REQ" options={variableOptions} />
-          ]}
-        />
-      )
-    });
-  });
 
   return (
     <CKEditorFieldView
       {...props}
       openCompareValueModal={openCompareValueModal}
       openConditionEditorModal={openConditionEditorModal}
-      openLoopEditorModal={openLoopEditorModal}
     />
   );
 });
@@ -1114,6 +1107,10 @@ export {
   formatConditionBadge,
   findConditionMatches
 } from './TemplateConditionPlugin/conditionSyntax';
-export { resolveTemplateLoopSettings, unwrapTemplateLoopSpans, findForMatches } from './TemplateLoopPlugin/loopSyntax';
+export {
+  resolveTemplateLoopSettings,
+  unwrapTemplateLoopSpans,
+  findForMatches
+} from './TemplateLoopPlugin/loopSyntax';
 
 export default CKEditor;
