@@ -179,7 +179,7 @@ const TOOLBAR_PRESETS = {
         ]
       },
       templateCondition: {
-        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
         allowElse: true
       }
     }
@@ -199,7 +199,7 @@ const TOOLBAR_PRESETS = {
         ]
       },
       templateCondition: {
-        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq'],
+        operators: ['truthy', 'falsy', 'filled', 'empty', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
         allowElse: true
       }
     }

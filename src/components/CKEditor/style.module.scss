@@ -32,6 +32,10 @@
     .ck.ck-toolbar__grouped-dropdown.ck-toolbar-dropdown > .ck-dropdown__panel,
     .ck.ck-toolbar-dropdown > .ck-dropdown__panel {
       max-width: var(--ck-toolbar-dropdown-max-width, 60vw);
+      max-height: min(280px, 40vh);
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
       box-sizing: border-box;
     }
 

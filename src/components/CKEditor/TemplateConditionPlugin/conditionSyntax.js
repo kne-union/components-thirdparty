@@ -1,8 +1,28 @@
-import { normalizeConditionClauses, readClausesFromAttributes, wrapConditionEvaluate } from '@kne/message-template';
+import {
+  normalizeConditionClauses as pkgNormalizeConditionClauses,
+  LIQUID_IF_OPEN_RE,
+  normalizeOperator as pkgNormalizeOperator,
+  normalizeJoiner,
+  resolveSubjectLabel,
+  formatClauseBadge as pkgFormatClauseBadge,
+  formatJoinerLabel,
+  buildClauseExpression as pkgBuildClauseExpression,
+  parseSingleClauseExpression as pkgParseSingleClauseExpression,
+  parseConditionExpression as pkgParseConditionExpression,
+  findConditionMatches,
+  findUnbalancedTemplateTags,
+  validateTemplateHtml as pkgValidateTemplateHtml,
+  decodeLiquidTagEntities as pkgDecodeLiquidTagEntities
+} from '@kne/message-template';
 import {
   DEFAULT_MAX_CLAUSES,
   DEFAULT_OPERATORS,
   OPERATOR_FILLED,
+  OPERATOR_GT,
+  OPERATOR_GTE,
+  OPERATOR_LT,
+  OPERATOR_LTE,
+  JOINER_OR,
   TEMPLATE_CONDITION_CLASS,
   LAYOUT_BLOCK,
   TEMPLATE_CONDITION_CLAUSES_ATTR,
@@ -14,26 +34,195 @@ import {
   TEMPLATE_CONDITION_VALUE_ATTR
 } from './constants';
 import { unwrapTemplateVariableSpans } from '../TemplateVariablePlugin/templateSyntax';
+import { TEMPLATE_LOOP_CLASS } from '../TemplateLoopPlugin/constants';
+import { replaceTemplateNodes, unwrapLoopNode } from '../TemplateLoopPlugin/loopSyntax';
+
+/** 兼容未发版 message-template：还原 {% if a &gt; 1 %} 一类实体 */
+const decodeLiquidTagEntities =
+  typeof pkgDecodeLiquidTagEntities === 'function'
+    ? pkgDecodeLiquidTagEntities
+    : html =>
+        String(html ?? '').replace(/(\{\{|\{%)([\s\S]*?)(\}\}|%\})/g, (full, open, body, close) => {
+          if ((open === '{{' && close !== '}}') || (open === '{%' && close !== '%}')) {
+            return full;
+          }
+          const decoded = String(body)
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#0*39;/g, "'")
+            .replace(/&#x0*3[eE];/g, '>')
+            .replace(/&#0*62;/g, '>');
+          return `${open}${decoded}${close}`;
+        });
+
+/** 始终用含比较算子的本地 DEFAULT，避免旧版 @kne/message-template 把 gt 归一成 filled */
+export const normalizeOperator = (operator, allowed = DEFAULT_OPERATORS) =>
+  pkgNormalizeOperator(operator, allowed);
+
+export const normalizeConditionClauses = (input = {}, operators = DEFAULT_OPERATORS) =>
+  pkgNormalizeConditionClauses(input, operators);
+
+const quoteLiteral = value => {
+  if (value === null || value === undefined) {
+    return "''";
+  }
+  const raw = String(value);
+  if (/^-?\d+(\.\d+)?$/.test(raw)) {
+    return raw;
+  }
+  return `'${raw.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+};
+
+/** 徽章文案：本地处理比较算子（旧包 formatClauseBadge 会先 normalize 掉 gt） */
+export const formatClauseBadge = (clause = {}, variables = []) => {
+  const op = normalizeOperator(clause.operator);
+  const label = resolveSubjectLabel(clause.subject, variables);
+  if (op === OPERATOR_GT) {
+    return `${label}>${clause.value ?? ''}`;
+  }
+  if (op === OPERATOR_GTE) {
+    return `${label}≥${clause.value ?? ''}`;
+  }
+  if (op === OPERATOR_LT) {
+    return `${label}<${clause.value ?? ''}`;
+  }
+  if (op === OPERATOR_LTE) {
+    return `${label}≤${clause.value ?? ''}`;
+  }
+  return pkgFormatClauseBadge({ ...clause, operator: op }, variables);
+};
+
+export const formatConditionBadge = (input, variables = []) => {
+  const { clauses, joiner } = normalizeConditionClauses(input);
+  const joinerLabel = formatJoinerLabel(joiner);
+  if (clauses.length <= 1) {
+    return formatClauseBadge(clauses[0] || {}, variables);
+  }
+  return clauses.map(clause => formatClauseBadge(clause, variables)).join(` ${joinerLabel} `);
+};
+
+export const buildClauseExpression = ({ subject, operator, value } = {}) => {
+  const name = String(subject ?? '').trim();
+  if (!name) {
+    return pkgBuildClauseExpression({ subject, operator, value });
+  }
+  const op = normalizeOperator(operator);
+  if (op === OPERATOR_GT) {
+    return `${name} > ${quoteLiteral(value)}`;
+  }
+  if (op === OPERATOR_GTE) {
+    return `${name} >= ${quoteLiteral(value)}`;
+  }
+  if (op === OPERATOR_LT) {
+    return `${name} < ${quoteLiteral(value)}`;
+  }
+  if (op === OPERATOR_LTE) {
+    return `${name} <= ${quoteLiteral(value)}`;
+  }
+  return pkgBuildClauseExpression({ subject: name, operator: op, value });
+};
+
+export const buildConditionExpression = (input = {}) => {
+  const { clauses, joiner } = normalizeConditionClauses(input);
+  const token = joiner === JOINER_OR ? 'or' : 'and';
+  return clauses.map(clause => buildClauseExpression(clause)).join(` ${token} `);
+};
+
+export const parseSingleClauseExpression = expr => {
+  const text = String(expr ?? '').trim();
+  const compare = text.match(/^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*(>=|<=|>|<)\s*(.+)$/);
+  if (compare) {
+    const [, subject, token, raw] = compare;
+    const operator =
+      token === '>=' ? OPERATOR_GTE : token === '<=' ? OPERATOR_LTE : token === '>' ? OPERATOR_GT : OPERATOR_LT;
+    let value = raw.trim();
+    if (
+      (value.startsWith("'") && value.endsWith("'")) ||
+      (value.startsWith('"') && value.endsWith('"'))
+    ) {
+      value = value.slice(1, -1).replace(/\\(.)/g, '$1');
+    }
+    return { subject, operator, value };
+  }
+  return pkgParseSingleClauseExpression(expr);
+};
+
+export const parseConditionExpression = expr => {
+  const parsed = pkgParseConditionExpression(expr);
+  if (parsed?.clauses?.length) {
+    return normalizeConditionClauses(parsed);
+  }
+  // 旧包解析不到比较式时，尝试单条比较
+  const single = parseSingleClauseExpression(expr);
+  if (single) {
+    return normalizeConditionClauses({ clauses: [single] });
+  }
+  return parsed;
+};
+
+/** 从数据态元素属性读取 clauses（用本地 DEFAULT，保留 gt/gte/lt/lte） */
+export const readClausesFromAttributes = getAttr => {
+  const read = name => (typeof getAttr === 'function' ? getAttr(name) : '');
+  const rawClauses = read(TEMPLATE_CONDITION_CLAUSES_ATTR);
+  const joiner = normalizeJoiner(read(TEMPLATE_CONDITION_JOINER_ATTR));
+
+  if (rawClauses) {
+    try {
+      const parsed = JSON.parse(rawClauses);
+      if (Array.isArray(parsed) && parsed.length) {
+        return normalizeConditionClauses({ clauses: parsed, joiner });
+      }
+    } catch (e) {
+      // fall through
+    }
+  }
+
+  return normalizeConditionClauses({
+    subject: read(TEMPLATE_CONDITION_SUBJECT_ATTR),
+    operator: typeof getAttr === 'function' ? getAttr(TEMPLATE_CONDITION_OPERATOR_ATTR) : OPERATOR_FILLED,
+    value: read(TEMPLATE_CONDITION_VALUE_ATTR),
+    joiner
+  });
+};
+
+/** 用 then/else 内容拼 Liquid if（走本地 buildConditionExpression，保证比较算子） */
+export const wrapConditionEvaluate = ({ subject, operator, value, clauses, joiner, hasElse, thenHtml, elseHtml }) => {
+  const expr = buildConditionExpression({ subject, operator, value, clauses, joiner });
+  const thenPart = thenHtml ?? '';
+  if (hasElse) {
+    return `{% if ${expr} %}${thenPart}{% else %}${elseHtml ?? ''}{% endif %}`;
+  }
+  return `{% if ${expr} %}${thenPart}{% endif %}`;
+};
+
+/**
+ * 模版校验：解码 Liquid 标签内 HTML 实体；旧版包拒绝比较算子时用本地 parse 占位。
+ */
+export const validateTemplateHtml = html => {
+  const source = decodeLiquidTagEntities(html);
+  const rewritten = source.replace(/\{%\s*if\s+([\s\S]*?)\s*%\}/g, (full, args) => {
+    const expr = String(args).trim();
+    if (!expr) {
+      return full;
+    }
+    if (parseConditionExpression(expr)) {
+      return '{% if __ck_condition_ok %}';
+    }
+    return full;
+  });
+  return pkgValidateTemplateHtml(rewritten);
+};
 
 export {
   LIQUID_IF_OPEN_RE,
-  normalizeOperator,
   normalizeJoiner,
   resolveSubjectLabel,
-  normalizeConditionClauses,
-  formatClauseBadge,
   formatJoinerLabel,
-  formatConditionBadge,
-  buildClauseExpression,
-  buildConditionExpression,
-  parseSingleClauseExpression,
-  parseConditionExpression,
-  readClausesFromAttributes,
-  wrapConditionEvaluate,
   findConditionMatches,
-  findUnbalancedTemplateTags,
-  validateTemplateHtml
-} from '@kne/message-template';
+  findUnbalancedTemplateTags
+};
 
 /**
  * 规范化 config.templateCondition
@@ -81,7 +270,7 @@ export const readClausesFromModel = modelElement => {
 
 /** 写入 model 的 attributes（含兼容首条三属性） */
 export const buildConditionModelAttributes = (input = {}, { hasElse, operators } = {}) => {
-  const { clauses, joiner } = normalizeConditionClauses(input, operators);
+  const { clauses, joiner } = normalizeConditionClauses(input, operators || DEFAULT_OPERATORS);
   const first = clauses[0];
   return {
     subject: first.subject,
@@ -111,6 +300,11 @@ const serializeElementChildren = el => {
       return;
     }
     if (node.nodeType !== 1) {
+      return;
+    }
+    // 嵌套的循环由循环插件的 getData 出口还原，这里原样保留
+    if (node.classList.contains(TEMPLATE_LOOP_CLASS)) {
+      html += node.outerHTML;
       return;
     }
     const tag = node.tagName.toLowerCase();
@@ -168,7 +362,8 @@ const readBranchText = el => {
 
 /**
  * 将数据态 condition span 的内部还原为 Liquid if（供 getData）
- * 外层 span 及其 data-template-condition-* 属性保留；badge / 否则分隔不进入导出文本
+ * 外层 span 及其 data-template-condition-* 属性保留；badge / 否则分隔不进入导出文本。
+ * 循环壳在同一遍里按深度一起还原，条件与循环互相嵌套时内层总是先成文本。
  */
 export const unwrapTemplateConditionSpans = html => {
   if (!html || typeof html !== 'string' || !html.includes(TEMPLATE_CONDITION_CLASS)) {
@@ -188,64 +383,39 @@ export const unwrapTemplateConditionSpans = html => {
     return withVars;
   }
 
-  const replacements = [];
-  const conditionNodes = Array.from(root.querySelectorAll(`span.${TEMPLATE_CONDITION_CLASS}, div.${TEMPLATE_CONDITION_CLASS}`)).sort((a, b) => {
-    let depthA = 0;
-    let depthB = 0;
-    for (let node = a.parentElement; node; node = node.parentElement) depthA += 1;
-    for (let node = b.parentElement; node; node = node.parentElement) depthB += 1;
-    return depthB - depthA;
-  });
+  return replaceTemplateNodes(
+    root,
+    `span.${TEMPLATE_CONDITION_CLASS}, div.${TEMPLATE_CONDITION_CLASS}, span.${TEMPLATE_LOOP_CLASS}, div.${TEMPLATE_LOOP_CLASS}`,
+    node => (node.classList.contains(TEMPLATE_LOOP_CLASS) ? unwrapLoopNode : unwrapConditionNode)
+  );
+};
 
-  conditionNodes.forEach((span, index) => {
-    const { clauses, joiner } = readClausesFromAttributes(name => getAttr(span, name));
-    const hasElse = getAttr(span, TEMPLATE_CONDITION_HAS_ELSE_ATTR) === 'true';
-    const layout =
-      getAttr(span, TEMPLATE_CONDITION_LAYOUT_ATTR) === LAYOUT_BLOCK || span.classList.contains(`${TEMPLATE_CONDITION_CLASS}--block`)
-        ? LAYOUT_BLOCK
-        : 'inline';
+/** 单个数据态条件壳 → Liquid if 文本；没有分支结构（已还原过）返回 null */
+const unwrapConditionNode = (span, applyMarkers) => {
+  const { clauses, joiner } = readClausesFromAttributes(name => getAttr(span, name));
+  const hasElse = getAttr(span, TEMPLATE_CONDITION_HAS_ELSE_ATTR) === 'true';
+  const layout =
+    getAttr(span, TEMPLATE_CONDITION_LAYOUT_ATTR) === LAYOUT_BLOCK || span.classList.contains(`${TEMPLATE_CONDITION_CLASS}--block`)
+      ? LAYOUT_BLOCK
+      : 'inline';
 
-    const thenEl = span.querySelector(':scope > .ck-template-condition__then');
-    if (!thenEl) {
-      return;
-    }
-    const elseEl = span.querySelector(':scope > .ck-template-condition__else');
-    let thenHtml = layout === LAYOUT_BLOCK ? serializeElementChildren(thenEl) : readBranchText(thenEl);
-    let elseHtml = layout === LAYOUT_BLOCK ? serializeElementChildren(elseEl) : readBranchText(elseEl);
-    replacements.forEach(([marker, text]) => {
-      thenHtml = thenHtml.split(marker).join(text);
-      elseHtml = elseHtml.split(marker).join(text);
-    });
-    const text = wrapConditionEvaluate({
-      clauses,
-      joiner,
-      hasElse,
-      thenHtml,
-      elseHtml
-    });
+  const thenEl = span.querySelector(':scope > .ck-template-condition__then');
+  if (!thenEl) {
+    return null;
+  }
+  const elseEl = span.querySelector(':scope > .ck-template-condition__else');
+  const thenHtml = applyMarkers(layout === LAYOUT_BLOCK ? serializeElementChildren(thenEl) : readBranchText(thenEl));
+  const elseHtml = applyMarkers(layout === LAYOUT_BLOCK ? serializeElementChildren(elseEl) : readBranchText(elseEl));
 
-    span.setAttribute(TEMPLATE_CONDITION_LAYOUT_ATTR, layout);
-    span.setAttribute(TEMPLATE_CONDITION_CLAUSES_ATTR, JSON.stringify(clauses));
-    span.setAttribute(TEMPLATE_CONDITION_JOINER_ATTR, joiner);
-    const first = clauses[0] || {};
-    span.setAttribute(TEMPLATE_CONDITION_SUBJECT_ATTR, first.subject || '');
-    span.setAttribute(TEMPLATE_CONDITION_OPERATOR_ATTR, first.operator || OPERATOR_FILLED);
-    span.setAttribute(TEMPLATE_CONDITION_VALUE_ATTR, first.value || '');
+  span.setAttribute(TEMPLATE_CONDITION_LAYOUT_ATTR, layout);
+  span.setAttribute(TEMPLATE_CONDITION_CLAUSES_ATTR, JSON.stringify(clauses));
+  span.setAttribute(TEMPLATE_CONDITION_JOINER_ATTR, joiner);
+  const first = clauses[0] || {};
+  span.setAttribute(TEMPLATE_CONDITION_SUBJECT_ATTR, first.subject || '');
+  span.setAttribute(TEMPLATE_CONDITION_OPERATOR_ATTR, first.operator || OPERATOR_FILLED);
+  span.setAttribute(TEMPLATE_CONDITION_VALUE_ATTR, first.value || '');
 
-    while (span.firstChild) {
-      span.removeChild(span.firstChild);
-    }
-
-    const marker = `%%CK-TEMPLATE-CONDITION-${index}%%`;
-    replacements.push([marker, text]);
-    span.appendChild(doc.createTextNode(marker));
-  });
-
-  let output = root.innerHTML;
-  replacements.forEach(([marker, text]) => {
-    output = output.split(marker).join(text);
-  });
-  return output;
+  return wrapConditionEvaluate({ clauses, joiner, hasElse, thenHtml, elseHtml });
 };
 
 export { ELSE_SEP_TEXT, JOINER_AND, JOINER_OR } from './constants';

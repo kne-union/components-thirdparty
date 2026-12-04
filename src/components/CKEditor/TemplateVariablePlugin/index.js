@@ -12,6 +12,13 @@ import templateVariableIcon from './icon';
 import bindDialogFloatingDropdown from '../dialogFloatingDropdown';
 import ensureTextPosition from '../shared/ensureTextPosition';
 import {
+  buildNestedScopedVariables,
+  findEnclosingLoop,
+  focusLoopThenForInsert,
+  isLoopElement,
+  resolveLoopScopedLabel
+} from '../TemplateLoopPlugin/loopContext';
+import {
   findTemplateMatches,
   normalizeVariableKind,
   resolveStyleValue,
@@ -21,13 +28,32 @@ import {
   wrapVariable
 } from './templateSyntax';
 
-const getSettings = editor => resolveTemplateVariableSettings(editor.config.get('templateVariable') || {});
+const getSettings = editor => {
+  const loopVariables = editor.config.get('templateLoop')?.variables;
+  return {
+    ...resolveTemplateVariableSettings(editor.config.get('templateVariable') || {}),
+    loopVariables: Array.isArray(loopVariables) ? loopVariables : []
+  };
+};
 
 const normalizeKind = normalizeVariableKind;
 
-const createEditingView = (modelElement, { writer }, i18n) => {
+const canInsertTemplateVariableAt = (model, selection) => {
+  const selected = selection.getSelectedElement();
+  if (isLoopElement(selected)) {
+    return true;
+  }
+  const parent = selection.focus?.parent;
+  return !!parent && model.schema.checkChild(parent, TEMPLATE_VARIABLE_MODEL);
+};
+
+const createEditingView = (modelElement, { writer }, i18n, settings) => {
   const name = modelElement.getAttribute('name') || '';
-  const label = modelElement.getAttribute('label') || name;
+  const storedLabel = modelElement.getAttribute('label');
+  const label =
+    (storedLabel && storedLabel !== name ? storedLabel : null) ||
+    resolveLoopScopedLabel(modelElement, name, { variables: settings.loopVariables, i18n }) ||
+    name;
   const kind = normalizeKind(modelElement.getAttribute('kind'));
   const className = `${TEMPLATE_VARIABLE_CLASS} ${TEMPLATE_VARIABLE_CLASS}--${kind}`;
 
@@ -84,6 +110,13 @@ class InsertTemplateVariableCommand extends Command {
     const resolvedLabel = label || resolveVariableLabel(name, normalizedKind, settings.variables);
 
     editor.model.change(writer => {
+      const selection = editor.model.document.selection;
+      const selected = selection.getSelectedElement();
+      // 整块选中循环时，插入点落到 then，否则变量插不进去
+      if (isLoopElement(selected)) {
+        focusLoopThenForInsert(writer, selected);
+      }
+
       const element = writer.createElement(TEMPLATE_VARIABLE_MODEL, {
         name: String(name).trim(),
         label: resolvedLabel,
@@ -98,8 +131,9 @@ class InsertTemplateVariableCommand extends Command {
     const model = editor.model;
     const selection = model.document.selection;
     const settings = getSettings(editor);
-    const hasVariables = settings.variables.some(item => item?.name);
-    this.isEnabled = hasVariables && model.schema.checkChild(selection.focus.parent, TEMPLATE_VARIABLE_MODEL) && !editor.isReadOnly;
+    const loop = findEnclosingLoop(selection);
+    const hasVariables = settings.variables.some(item => item?.name) || !!loop;
+    this.isEnabled = hasVariables && canInsertTemplateVariableAt(model, selection) && !editor.isReadOnly;
   }
 }
 
@@ -182,7 +216,7 @@ class TemplateVariableEditing extends Plugin {
       model: TEMPLATE_VARIABLE_MODEL,
       view: (modelElement, conversionApi) => {
         const i18n = editor.config.get('ckeditorI18n') || {};
-        return createEditingView(modelElement, conversionApi, i18n);
+        return createEditingView(modelElement, conversionApi, i18n, getSettings(editor));
       }
     });
 
@@ -309,13 +343,13 @@ class TemplateVariableUI extends Plugin {
     editor.commands.add('insertTemplateVariable', new InsertTemplateVariableCommand(editor));
 
     editor.ui.componentFactory.add('insertTemplateVariable', locale => {
-      const i18n = editor.config.get('ckeditorI18n') || {};
       const dropdown = createDropdown(locale);
       const command = editor.commands.get('insertTemplateVariable');
+      const items = new Collection();
 
       dropdown.class = 'ck-template-variable-dropdown';
       dropdown.buttonView.set({
-        label: i18n.templateVariableLabel || '变量',
+        label: (editor.config.get('ckeditorI18n') || {}).templateVariableLabel || '变量',
         icon: templateVariableIcon,
         withText: true,
         tooltip: true,
@@ -324,43 +358,84 @@ class TemplateVariableUI extends Plugin {
 
       dropdown.bind('isEnabled').to(command, 'isEnabled');
 
-      const items = new Collection();
-      const settings = getSettings(editor);
+      const rebuildItems = () => {
+        const i18n = editor.config.get('ckeditorI18n') || {};
+        const settings = getSettings(editor);
+        const loop = findEnclosingLoop(editor.model.document.selection);
+        let index = 0;
 
-      settings.variables.forEach((item, index) => {
-        if (!item?.name) {
-          return;
+        items.clear();
+
+        const addEntry = ({ name, label, widgetLabel, kind }) => {
+          const normalizedKind = normalizeKind(kind);
+          const kindSuffix =
+            normalizedKind === KIND_RAW
+              ? i18n.templateVariableKindRaw || '原样HTML'
+              : i18n.templateVariableKindInterpolate || '插值';
+          items.add({
+            type: 'button',
+            model: new ViewModel({
+              withText: true,
+              label: `${label} (${kindSuffix})`,
+              name,
+              kind: normalizedKind,
+              variableLabel: widgetLabel || label,
+              _index: index++
+            })
+          });
+        };
+
+        const addDisabledLabel = text => {
+          items.add({
+            type: 'button',
+            model: new ViewModel({
+              withText: true,
+              label: text,
+              isEnabled: false,
+              _index: index++
+            })
+          });
+        };
+
+        if (loop) {
+          const scoped = buildNestedScopedVariables(loop, {
+            variables: settings.loopVariables,
+            i18n
+          });
+          if (scoped.length) {
+            addDisabledLabel(i18n.templateLoopScopedGroup || '—— 循环内 ——');
+            scoped.forEach(addEntry);
+          }
+          addDisabledLabel(i18n.templateVariableGlobalGroup || '—— 模版变量 ——');
         }
-        const kind = normalizeKind(item.kind);
-        const label = item.label || item.name;
-        const kindSuffix = kind === KIND_RAW ? i18n.templateVariableKindRaw || '原样HTML' : i18n.templateVariableKindInterpolate || '插值';
 
-        items.add({
-          type: 'button',
-          model: new ViewModel({
-            withText: true,
-            label: `${label} (${kindSuffix})`,
+        settings.variables.forEach(item => {
+          if (!item?.name) {
+            return;
+          }
+          addEntry({
             name: item.name,
-            kind,
-            variableLabel: label,
-            _index: index
-          })
+            label: item.label || item.name,
+            kind: item.kind,
+            group: 'global'
+          });
         });
-      });
 
-      if (!items.length) {
-        items.add({
-          type: 'button',
-          model: new ViewModel({
-            withText: true,
-            label: i18n.templateVariableEmpty || '未配置变量列表',
-            isEnabled: false
-          })
-        });
-      }
+        if (!items.length) {
+          addDisabledLabel(i18n.templateVariableEmpty || '未配置变量列表');
+        }
+      };
 
+      rebuildItems();
       addListToDropdown(dropdown, items);
       bindDialogFloatingDropdown(dropdown, editor, 'ck-template-variable-panel');
+
+      // 打开时按当前是否在循环内重算可插入项（含 item.* / forloop.*）
+      this.listenTo(dropdown, 'change:isOpen', (evt, name, isOpen) => {
+        if (isOpen) {
+          rebuildItems();
+        }
+      });
 
       this.listenTo(dropdown, 'execute', evt => {
         const { name, kind, variableLabel, isEnabled } = evt.source;
