@@ -76,6 +76,7 @@ import TemplateVariablePlugin from './TemplateVariablePlugin';
 import TemplateConditionPlugin from './TemplateConditionPlugin';
 import TemplateLoopPlugin from './TemplateLoopPlugin';
 import { normalizeBlockLoopHtml } from './TemplateLoopPlugin/loopSyntax';
+import { wrapLiquidConditionsForUpcast } from './TemplateConditionPlugin/conditionSyntax';
 import FormCreatorPlugin from './FormCreatorPlugin';
 import EmailStylePlugin from './emailStylePlugin';
 import DialogToolbarLayoutPlugin from './dialogToolbarLayout';
@@ -450,6 +451,13 @@ const defaultConfig = {
   htmlSupport: {
     allow: [
       { name: 'div', classes: true, styles: true },
+      // 模版里 logo 等常用 max-height/max-width；Image 插件默认可能丢掉 style
+      {
+        name: 'img',
+        attributes: ['src', 'alt', 'width', 'height', 'style'],
+        styles: true,
+        classes: true
+      },
       {
         name: 'div',
         classes: ['ck-model3d'],
@@ -677,7 +685,13 @@ const CKEditorFieldView = withLocale(
       };
     }, [isMarkdown, config, liveComponentConfig, formCreatorConfig, model3dConfig, ckeditorI18n, openCompareValueModal, openConditionEditorModal, themeToken, locale]);
 
-    const editorData = useMemo(() => (isMarkdown ? value : normalizeBlockLoopHtml(value)), [isMarkdown, value]);
+    const editorData = useMemo(() => {
+      if (isMarkdown) {
+        return value;
+      }
+      // 与 data.set 补丁双保险：表格内含 img 的 Liquid if 先包成行内条件壳再交给编辑器
+      return wrapLiquidConditionsForUpcast(normalizeBlockLoopHtml(value));
+    }, [isMarkdown, value]);
 
     const wrapperStyle = useMemo(() => {
       if (!measuredToolbarDropdownMaxWidth) {
@@ -1101,6 +1115,7 @@ export { toEmailHtml } from './emailExport';
 export {
   resolveTemplateConditionSettings,
   unwrapTemplateConditionSpans,
+  wrapLiquidConditionsForUpcast,
   findUnbalancedTemplateTags,
   validateTemplateHtml,
   buildConditionExpression,

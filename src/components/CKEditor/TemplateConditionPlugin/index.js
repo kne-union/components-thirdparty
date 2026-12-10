@@ -57,7 +57,8 @@ import {
   readClausesFromAttributes,
   readClausesFromModel,
   resolveTemplateConditionSettings,
-  unwrapTemplateConditionSpans
+  unwrapTemplateConditionSpans,
+  wrapLiquidConditionsForUpcast
 } from './conditionSyntax';
 import { TEMPLATE_VARIABLE_MODEL } from '../TemplateVariablePlugin/constants';
 import ensureTextPosition from '../shared/ensureTextPosition';
@@ -458,6 +459,30 @@ const fillBlockBranch = (editor, conversionApi, branch, nodes) => {
   }
 };
 
+/** 行内条件槽：字符串走 convertTemplateText；元素尽量 convertItem（img 等通常不允许，由 schema 拦截） */
+const fillInlineBranch = (editor, conversionApi, branch, nodes) => {
+  if (!branch) {
+    return;
+  }
+  const writer = conversionApi.writer;
+  writer.remove(writer.createRangeIn(branch));
+  let cursor = writer.createPositionAt(branch, 0);
+
+  nodes.forEach(node => {
+    if (typeof node === 'string') {
+      const result = convertTemplateText(editor, conversionApi, cursor, node);
+      if (result?.modelCursor) {
+        cursor = result.modelCursor;
+      }
+      return;
+    }
+    const result = conversionApi.convertItem(node, cursor);
+    if (result?.modelCursor) {
+      cursor = result.modelCursor;
+    }
+  });
+};
+
 const appendNodeCopy = (writer, node, parent) => {
   if (node.is('$text')) {
     writer.append(writer.createText(node.data, Object.fromEntries(node.getAttributes())), parent);
@@ -825,6 +850,7 @@ class TemplateConditionEditing extends Plugin {
     this._defineSchema();
     this._defineConverters();
     this._patchGetData();
+    this._patchSetData();
     this._registerPostFixer();
     this._registerInlineObjectMatchers();
     this._registerShellHoleSync();
@@ -952,7 +978,16 @@ class TemplateConditionEditing extends Plugin {
       });
     }
 
-    const inlineBranchChildren = new Set(['$text', TEMPLATE_VARIABLE_MODEL, 'softBreak', TEMPLATE_CONDITION_MODEL, TEMPLATE_LOOP_MODEL]);
+    // 行内槽允许 imageInline（页眉 logo 等）；禁止块级 image / 段落
+    const inlineBranchChildren = new Set([
+      '$text',
+      TEMPLATE_VARIABLE_MODEL,
+      'softBreak',
+      'imageInline',
+      'htmlImg',
+      TEMPLATE_CONDITION_MODEL,
+      TEMPLATE_LOOP_MODEL
+    ]);
     schema.addChildCheck((context, childDefinition) => {
       const names = Array.from(context.getNames());
       const childName = childDefinition.name;
@@ -988,6 +1023,14 @@ class TemplateConditionEditing extends Plugin {
         allowIn: [TEMPLATE_CONDITION_THEN_MODEL, TEMPLATE_CONDITION_ELSE_MODEL]
       });
     }
+    // Image 插件在 Condition 之后注册时，这里补 allowIn；表格页眉 logo 走行内条件槽
+    ['imageInline', 'htmlImg'].forEach(name => {
+      if (schema.isRegistered(name)) {
+        schema.extend(name, {
+          allowIn: [TEMPLATE_CONDITION_THEN_MODEL, TEMPLATE_CONDITION_ELSE_MODEL]
+        });
+      }
+    });
   }
 
   _registerPostFixer() {
@@ -1088,7 +1131,8 @@ class TemplateConditionEditing extends Plugin {
   _registerInlineObjectMatchers() {
     const editor = this.editor;
     const matcher = element => {
-      if (element?.tagName === 'SPAN' && element.classList?.contains(TEMPLATE_CONDITION_CLASS)) {
+      const tag = element?.tagName;
+      if ((tag === 'SPAN' || tag === 'DIV') && element.classList?.contains(TEMPLATE_CONDITION_CLASS)) {
         return { name: true };
       }
       return null;
@@ -1103,6 +1147,19 @@ class TemplateConditionEditing extends Plugin {
     const originalGet = data.get.bind(data);
 
     data.get = options => unwrapTemplateConditionSpans(originalGet(options));
+  }
+
+  /** setData 前把「then/else 含 HTML」的 Liquid if 包成块级条件壳，避免文本被标签拆断后无法升格 */
+  _patchSetData() {
+    const data = this.editor.data;
+    const originalSet = data.set.bind(data);
+
+    data.set = (value, options) => {
+      if (typeof value === 'string') {
+        return originalSet(wrapLiquidConditionsForUpcast(value), options);
+      }
+      return originalSet(value, options);
+    };
   }
 
   _defineConverters() {
@@ -1266,77 +1323,69 @@ class TemplateConditionEditing extends Plugin {
         })
     });
 
-    // 数据态 span 回填（中间态）；规范 Liquid 文本见下方 text upcast
-    editor.conversion.for('upcast').elementToElement({
-      view: viewElement => {
-        if (!(viewElement.is('element', 'span') && viewElement.hasClass(TEMPLATE_CONDITION_CLASS))) {
-          return null;
-        }
-        return { name: true };
-      },
-      model: (viewElement, { writer }) => {
-        const { clauses, joiner } = readClausesFromAttributes(name => viewElement.getAttribute(name) || '');
-        const hasElse = viewElement.getAttribute(TEMPLATE_CONDITION_HAS_ELSE_ATTR) === 'true';
-        const settings = getConditionSettings(editor);
-        const first = clauses[0] || {};
-
-        return createConditionElement(writer, {
-          subject: first.subject,
-          operator: first.operator,
-          value: first.value,
-          clauses,
-          joiner,
-          hasElse,
-          thenNodes: [],
-          variables: settings.variables
-        });
+    const upcastConditionShell = (evt, data, conversionApi, { layout }) => {
+      const viewElement = data.viewItem;
+      if (!viewElement.hasClass?.(TEMPLATE_CONDITION_CLASS)) {
+        return;
       }
-    });
+      if (!conversionApi.consumable.test(viewElement, { name: true })) {
+        return;
+      }
 
+      const { clauses, joiner } = readClausesFromAttributes(name => viewElement.getAttribute(name) || '');
+      const hasElse = viewElement.getAttribute(TEMPLATE_CONDITION_HAS_ELSE_ATTR) === 'true';
+      const settings = getConditionSettings(editor);
+      const writer = conversionApi.writer;
+      const first = clauses[0] || {};
+      const condition = createConditionElement(writer, {
+        subject: first.subject,
+        operator: first.operator,
+        value: first.value,
+        clauses,
+        joiner,
+        hasElse,
+        layout,
+        thenNodes: [],
+        variables: settings.variables
+      });
+
+      if (!conversionApi.safeInsert(condition, data.modelCursor)) {
+        return;
+      }
+      conversionApi.consumable.consume(viewElement, { name: true });
+
+      const { thenNodes, elseNodes } = collectConditionBranchNodes(viewElement);
+      const thenEl = Array.from(condition.getChildren()).find(child => child.is('element', TEMPLATE_CONDITION_THEN_MODEL));
+      const elseEl = Array.from(condition.getChildren()).find(child => child.is('element', TEMPLATE_CONDITION_ELSE_MODEL));
+      if (layout === LAYOUT_BLOCK) {
+        fillBlockBranch(editor, conversionApi, thenEl, thenNodes);
+        if (elseEl) {
+          fillBlockBranch(editor, conversionApi, elseEl, elseNodes);
+        }
+      } else {
+        fillInlineBranch(editor, conversionApi, thenEl, thenNodes);
+        if (elseEl) {
+          fillInlineBranch(editor, conversionApi, elseEl, elseNodes);
+        }
+      }
+
+      conversionApi.updateConversionResult(condition, data);
+      evt.stop();
+    };
+
+    // 数据态 span / div 回填：解析分支内 Liquid 文本 + 夹杂的 HTML 元素（如 img）
     editor.conversion.for('upcast').add(dispatcher => {
+      dispatcher.on(
+        'element:span',
+        (evt, data, conversionApi) => {
+          upcastConditionShell(evt, data, conversionApi, { layout: LAYOUT_INLINE });
+        },
+        { priority: 'high' }
+      );
       dispatcher.on(
         'element:div',
         (evt, data, conversionApi) => {
-          const viewElement = data.viewItem;
-          if (!viewElement.hasClass?.(TEMPLATE_CONDITION_CLASS)) {
-            return;
-          }
-          if (!conversionApi.consumable.test(viewElement, { name: true })) {
-            return;
-          }
-
-          const { clauses, joiner } = readClausesFromAttributes(name => viewElement.getAttribute(name) || '');
-          const hasElse = viewElement.getAttribute(TEMPLATE_CONDITION_HAS_ELSE_ATTR) === 'true';
-          const settings = getConditionSettings(editor);
-          const writer = conversionApi.writer;
-          const first = clauses[0] || {};
-          const condition = createConditionElement(writer, {
-            subject: first.subject,
-            operator: first.operator,
-            value: first.value,
-            clauses,
-            joiner,
-            hasElse,
-            layout: LAYOUT_BLOCK,
-            thenNodes: [],
-            variables: settings.variables
-          });
-
-          if (!conversionApi.safeInsert(condition, data.modelCursor)) {
-            return;
-          }
-          conversionApi.consumable.consume(viewElement, { name: true });
-
-          const { thenNodes, elseNodes } = collectConditionBranchNodes(viewElement);
-          const thenEl = Array.from(condition.getChildren()).find(child => child.is('element', TEMPLATE_CONDITION_THEN_MODEL));
-          const elseEl = Array.from(condition.getChildren()).find(child => child.is('element', TEMPLATE_CONDITION_ELSE_MODEL));
-          fillBlockBranch(editor, conversionApi, thenEl, thenNodes);
-          if (elseEl) {
-            fillBlockBranch(editor, conversionApi, elseEl, elseNodes);
-          }
-
-          conversionApi.updateConversionResult(condition, data);
-          evt.stop();
+          upcastConditionShell(evt, data, conversionApi, { layout: LAYOUT_BLOCK });
         },
         { priority: 'high' }
       );
@@ -1741,6 +1790,7 @@ export {
 export {
   resolveTemplateConditionSettings,
   unwrapTemplateConditionSpans,
+  wrapLiquidConditionsForUpcast,
   findUnbalancedTemplateTags,
   validateTemplateHtml,
   buildConditionExpression,

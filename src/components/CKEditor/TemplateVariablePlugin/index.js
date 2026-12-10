@@ -161,12 +161,14 @@ class TemplateVariableEditing extends Plugin {
   }
 
   /**
-   * 样式里的变量（如 background-color:{{themeColor}}）在编辑区是非法 CSS，浏览器会丢弃，导致白字白底等显示问题。
-   * 只在编辑视图里换成示例值，数据管线（getData）不受影响
+   * 样式 / 部分属性里的变量在编辑区按 previewData 显示（getData 仍保留原变量）：
+   * - style：如 background-color:{{themeColor}}（非法 CSS 会被浏览器丢掉）
+   * - src / href：如 img src="{{ logoUrl | raw }}"（否则编辑区裂图）
    */
   _resolveEditingStyleVariables() {
     const editor = this.editor;
     const view = editor.editing.view;
+    const ATTRS = ['src', 'href'];
     view.document.registerPostFixer(writer => {
       const settings = getSettings(editor);
       let changed = false;
@@ -180,6 +182,17 @@ class TemplateVariableEditing extends Plugin {
             const resolved = resolveStyleValue(value, settings);
             if (resolved !== value) {
               writer.setStyle(name, resolved, item);
+              changed = true;
+            }
+          }
+          for (const name of ATTRS) {
+            if (!item.hasAttribute(name)) {
+              continue;
+            }
+            const value = item.getAttribute(name);
+            const resolved = resolveStyleValue(value, settings);
+            if (resolved !== value) {
+              writer.setAttribute(name, resolved, item);
               changed = true;
             }
           }
