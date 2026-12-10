@@ -44,8 +44,13 @@
       border-top-color: var(--font-color-grey-3);
     }
 
-    .ck.ck-content.ck-editor__editable {
+    // 只设根编辑区高度；条件/循环 then·else、表格 td 也带 ck-editor__editable，会被误撑成几百像素
+    .ck.ck-editor .ck-editor__main > .ck-content.ck-editor__editable {
       min-height: var(--min-height);
+    }
+
+    .ck.ck-editor__editable.ck-editor__nested-editable {
+      min-height: 0;
     }
   }
 

@@ -388,6 +388,24 @@
     height: auto;
   }
 
+  // 行内条件槽里的 logo：压过 .image img { min-width:100% }，并尊重内联 max-height
+  .ck-template-condition__then img,
+  .ck-template-condition__else img,
+  .ck-template-condition__then .image-inline img,
+  .ck-template-condition__else .image-inline img {
+    max-width: 100%;
+    width: auto;
+    height: auto;
+    min-width: 0;
+  }
+
+  .ck-template-condition__then img[style*='max-height'],
+  .ck-template-condition__else img[style*='max-height'],
+  .ck-template-condition__then .image-inline img[style*='max-height'],
+  .ck-template-condition__else .image-inline img[style*='max-height'] {
+    width: auto;
+  }
+
   figure.ck-model3d,
   figure.image.ck-model3d,
   .ck-model3d {
@@ -1165,12 +1183,12 @@ html.ck-model3d-overlay-open {
 .ck-editor__editable span.ck-template-condition {
   position: relative;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   max-width: 100%;
   margin: 0 2px;
   padding: 1px 4px;
-  vertical-align: baseline;
+  vertical-align: top;
   box-sizing: border-box;
   border: 1px solid #d3adf7;
   border-radius: 6px;
@@ -1196,6 +1214,7 @@ html.ck-model3d-overlay-open {
   > .ck-template-condition__else-sep {
     position: relative;
     z-index: 1;
+    align-self: flex-start;
   }
 }
 
@@ -1253,7 +1272,7 @@ html.ck-model3d-overlay-open {
   border-radius: 4px;
   background: transparent;
   background-color: transparent;
-  vertical-align: baseline;
+  vertical-align: top;
   cursor: text;
 
   /* 压过 CKEditor nested-editable 聚焦时的白底 */
@@ -1418,18 +1437,25 @@ html.ck-model3d-overlay-open {
 /* 邮件模版循环：青绿描边壳，与紫色条件块区分 */
 .ck-editor__editable span.ck-template-loop {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   max-width: 100%;
   margin: 0 2px;
   padding: 1px 4px;
-  vertical-align: baseline;
+  vertical-align: top;
   box-sizing: border-box;
   border: 1px solid #87e8de;
   border-radius: 6px;
   background: #e6fffb;
   line-height: 1.6;
   gap: 2px;
+
+  > .ck-template-loop__badge,
+  > .ck-template-loop__then,
+  > .ck-template-loop__else,
+  > .ck-template-loop__else-sep {
+    align-self: flex-start;
+  }
 }
 
 .ck-editor__editable span.ck-template-loop > .ck-template-loop__badge {
@@ -1454,7 +1480,7 @@ html.ck-model3d-overlay-open {
   border: 1px dashed #36cfc9;
   border-radius: 4px;
   background: #fff;
-  vertical-align: baseline;
+  vertical-align: top;
   cursor: text;
 }
 

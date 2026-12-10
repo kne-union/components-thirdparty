@@ -518,7 +518,7 @@ const BaseExample = createWithRemoteLoader({
             }),
             createBlock('steps', {
                 title: '入职补充信息',
-                autoStep: true,
+                showLastSubmit: true,
                 items: [
                     createStep({
                         title: '账号信息',
@@ -1705,6 +1705,631 @@ render(<SchemaContentExample />);
 
 ```
 
+- 分步问卷填写与答卷展示(全屏)
+- 贴近业务：steps(focus) + matrixScale 选项矩阵 + list 逐条核对；左侧 SchemaRenderer 填写，右侧 SchemaContent 以矩阵表头/行列展示选中项（不是摊成普通字段列表）
+- _FormCreator(@kne/form-creator)[import * as _FormCreator from "@kne/form-creator"],(@kne/form-creator/dist/index.css)[import "@kne/form-creator/dist/index.css"],antd(antd)[import antd from "antd"]
+
+```jsx
+const { SchemaRenderer, SchemaContent, createBlock, createField, createStep } = _FormCreator;
+const { useState } = React;
+const { Alert, Card, Col, Row, Space, Typography } = antd;
+const { Text } = Typography;
+
+/** 贴近经理问卷：分步 + 矩阵量表 + 列表逐条核对；左侧填写，右侧 SchemaContent 展示 */
+const questionnaireSchema = {
+  actions: {
+    showSubmit: true,
+    showReset: true,
+    submitText: '提交本卷',
+    resetText: '重置'
+  },
+  blocks: [
+    createBlock('steps', {
+      title: '岗位工作盘点',
+      stepsStyle: 'focus',
+      showIndex: true,
+      bordered: true,
+      items: [
+        createStep({
+          title: '开始前：确认基本信息',
+          column: 1,
+          list: [
+            createField({
+              type: 'RadioGroup',
+              name: 'teamSize',
+              label: '您管理的团队目前有多少人直接承担本岗位类工作？',
+              rule: 'REQ',
+              props: {
+                options: [
+                  { label: '5 人以下', value: 'lt5' },
+                  { label: '5–20 人', value: '5to20' },
+                  { label: '20 人以上', value: 'gt20' }
+                ]
+              }
+            }),
+            createField({
+              type: 'Input',
+              name: 'workLocation',
+              label: '请写出这些同事的主要工作地点',
+              rule: 'REQ',
+              props: { placeholder: '例如：上海 / 远程' }
+            }),
+            createField({
+              type: 'CheckboxGroup',
+              name: 'aiTools',
+              label: '过去 6 个月，您或团队用过哪些 AI 工具处理工作？（没用的就不用勾）',
+              props: {
+                options: [
+                  { label: '公司配的 AI 助手（Copilot / 企业版 ChatGPT 等）', value: 'company' },
+                  { label: '个人常用的通用大模型', value: 'personal' },
+                  { label: '业务系统内嵌的 AI 能力', value: 'embedded' }
+                ]
+              }
+            }),
+            createField({
+              type: 'RadioGroup',
+              name: 'ack',
+              label: '本次作答须知',
+              rule: 'REQ',
+              props: {
+                options: [{ label: '我已了解，同意并开始', value: 'ok' }]
+              }
+            })
+          ]
+        }),
+        createStep({
+          title: '先看大块：这块工作还做吗',
+          column: 1,
+          list: [],
+          blocks: [
+            createBlock('matrixScale', {
+              name: 'workBlocks',
+              title: '',
+              rowTitle: '工作块',
+              layout: 'options',
+              fieldType: 'RadioGroup',
+              rule: 'REQ',
+              bordered: false,
+              rows: [
+                { label: '获客与线索', name: 'leads' },
+                { label: '转化与成交', name: 'convert' },
+                { label: '客户成功与续约', name: 'success' },
+                { label: '团队管理与复盘', name: 'manage' }
+              ],
+              options: [
+                { label: '在做（正常执行）', value: 'doing' },
+                { label: '很少做', value: 'rare' },
+                { label: '说不清', value: 'unclear' },
+                { label: '已不做了', value: 'stopped' }
+              ]
+            })
+          ]
+        }),
+        createStep({
+          title: '逐条核对：这些任务还在做吗',
+          subtitle: '逐条确认团队的真实工作',
+          column: 1,
+          list: [],
+          blocks: [
+            createBlock('list', {
+              name: 'tasks',
+              title: '',
+              bordered: false,
+              minLength: 1,
+              list: [
+                createField({
+                  type: 'RadioGroup',
+                  name: 'status',
+                  label: '团队现在还做这件事吗？',
+                  rule: 'REQ',
+                  props: {
+                    options: [
+                      { label: '在做（正常执行）', value: 'doing' },
+                      { label: '很少做', value: 'rare' },
+                      { label: '说不清', value: 'unclear' },
+                      { label: '已不做了', value: 'stopped' }
+                    ]
+                  }
+                }),
+                createField({
+                  type: 'RadioGroup',
+                  name: 'importance',
+                  label: '这件事对您团队有多重要？',
+                  props: {
+                    options: [
+                      { label: '5 关键核心：谈砸了或做错直接影响年度业绩', value: '5' },
+                      { label: '4 重要', value: '4' },
+                      { label: '3 一般', value: '3' },
+                      { label: '2 次要', value: '2' },
+                      { label: '1 可有可无', value: '1' }
+                    ]
+                  },
+                  visibleWhen: {
+                    logic: 'and',
+                    conditions: [{ field: 'status', op: 'in', value: ['doing', 'rare'] }]
+                  }
+                }),
+                createField({
+                  type: 'TextArea',
+                  name: 'reason',
+                  label: '用一句话说明为什么这么判断',
+                  block: true,
+                  props: { rows: 2, placeholder: '请输入' },
+                  visibleWhen: {
+                    logic: 'and',
+                    conditions: [{ field: 'status', op: 'in', value: ['doing', 'rare', 'unclear'] }]
+                  }
+                })
+              ],
+              itemBlocks: [
+                createBlock('formInfo', {
+                  title: '任务名称',
+                  bordered: true,
+                  column: 1,
+                  list: [createField({ type: 'Input', name: 'taskName', label: '任务', rule: 'REQ', props: { placeholder: '例如：设计增长实验' } })]
+                })
+              ]
+            })
+          ]
+        })
+      ]
+    })
+  ]
+};
+
+const demoAnswers = {
+  teamSize: 'gt20',
+  workLocation: '上海 / 部分远程',
+  aiTools: ['company', 'personal'],
+  ack: 'ok',
+  workBlocks: {
+    leads: 'doing',
+    convert: 'doing',
+    success: 'rare',
+    manage: 'doing'
+  },
+  tasks: [
+    {
+      taskName: '设计增长实验',
+      status: 'doing',
+      importance: '5',
+      reason: '直接决定季度获客质量'
+    },
+    {
+      taskName: '输出月度增长机会清单',
+      status: 'stopped'
+    }
+  ]
+};
+
+const QuestionnaireStepsContentExample = () => {
+  const [data, setData] = useState(demoAnswers);
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Alert
+        type="info"
+        showIcon
+        message="分步问卷：填写与 SchemaContent 对照"
+        description={
+          <span>
+            覆盖业务常见结构：<Text code>steps</Text>（focus）+ <Text code>matrixScale</Text> 选项矩阵 +{' '}
+            <Text code>list</Text> 逐条核对。左侧可改答并提交，右侧 <Text code>SchemaContent</Text> 按矩阵表头/行列勾选展示，与填写态同构。
+          </span>
+        }
+      />
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={12}>
+          <Card size="small" title="填写（SchemaRenderer）" bordered>
+            <SchemaRenderer
+              schema={questionnaireSchema}
+              formProps={{
+                data: demoAnswers,
+                onSubmit: values => setData(values)
+              }}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} lg={12}>
+          <Card size="small" title="答卷展示（SchemaContent）" bordered>
+            <SchemaContent schema={questionnaireSchema} data={data} />
+          </Card>
+        </Col>
+      </Row>
+    </Space>
+  );
+};
+
+render(<QuestionnaireStepsContentExample />);
+
+
+```
+
+- 多层嵌套答卷展示(全屏)
+- formInfo→object→formInfo、list→itemBlocks 再套 list、choice→option.blocks→list、steps(focus)→matrix/list；可切换有边框/无边框，左右对照核对丢块、叠卡、非 card 间距与标题层级
+- _FormCreator(@kne/form-creator)[import * as _FormCreator from "@kne/form-creator"],(@kne/form-creator/dist/index.css)[import "@kne/form-creator/dist/index.css"],antd(antd)[import antd from "antd"]
+
+```jsx
+const { SchemaRenderer, SchemaContent, createBlock, createField, createStep, createChoiceOption } = _FormCreator;
+const { useMemo, useState } = React;
+const { Alert, Card, Col, Row, Segmented, Space, Typography } = antd;
+const { Text } = Typography;
+
+/**
+ * 多层 block 嵌套：核对 SchemaContent 标题层级、嵌套 Part 拍平、list/choice/object/matrix/steps 组合是否丢块、叠卡。
+ * 大致层级：
+ *   formInfo
+ *     └ object
+ *         └ formInfo
+ *   list
+ *     └ itemBlocks: object + list
+ *         └ itemBlocks: formInfo
+ *   choice
+ *     └ option.blocks: formInfo → blocks: list
+ *   steps(focus)
+ *     └ matrixScale
+ *     └ list → itemBlocks: formInfo
+ *
+ * 可用顶部 Segmented 切换「有边框 / 无边框」，专门查非 card 模式下的间距与层级。
+ */
+const withBordered = (node, bordered) => {
+  if (!node || typeof node !== 'object') {
+    return node;
+  }
+  if (Array.isArray(node)) {
+    return node.map(item => withBordered(item, bordered));
+  }
+  const next = { ...node, bordered };
+  if (Array.isArray(node.blocks)) {
+    next.blocks = withBordered(node.blocks, bordered);
+  }
+  if (Array.isArray(node.itemBlocks)) {
+    next.itemBlocks = withBordered(node.itemBlocks, bordered);
+  }
+  if (Array.isArray(node.items)) {
+    next.items = node.items.map(step => {
+      if (!step || typeof step !== 'object') {
+        return step;
+      }
+      return {
+        ...step,
+        blocks: Array.isArray(step.blocks) ? withBordered(step.blocks, bordered) : step.blocks
+      };
+    });
+  }
+  if (Array.isArray(node.options)) {
+    next.options = node.options.map(option => {
+      if (!option || typeof option !== 'object') {
+        return option;
+      }
+      return {
+        ...option,
+        blocks: Array.isArray(option.blocks) ? withBordered(option.blocks, bordered) : option.blocks
+      };
+    });
+  }
+  return next;
+};
+
+const nestedSchemaBase = {
+  actions: {
+    showSubmit: true,
+    showReset: true,
+    submitText: '提交并对照',
+    resetText: '重置'
+  },
+  blocks: [
+    createBlock('formInfo', {
+      title: '项目概况（一级）',
+      subtitle: '外层 formInfo，内嵌 object → formInfo；showIndex 时子模块字段连续编号',
+      column: 2,
+      showIndex: true,
+      list: [
+        createField({ type: 'Input', name: 'projectName', label: '项目名称', rule: 'REQ', props: { placeholder: '例如：增长实验平台' } }),
+        createField({
+          type: 'Select',
+          name: 'priority',
+          label: '优先级',
+          rule: 'REQ',
+          props: {
+            placeholder: '请选择',
+            options: [
+              { label: 'P0', value: 'p0' },
+              { label: 'P1', value: 'p1' },
+              { label: 'P2', value: 'p2' }
+            ]
+          }
+        })
+      ],
+      blocks: [
+        createBlock('object', {
+          name: 'owner',
+          title: '负责人信息（二级 object）',
+          column: 2,
+          list: [
+            createField({ type: 'Input', name: 'name', label: '姓名', rule: 'REQ', props: { placeholder: '负责人' } }),
+            createField({ type: 'Input', name: 'email', label: '邮箱', rule: 'EMAIL', props: { placeholder: 'name@company.com' } })
+          ],
+          blocks: [
+            createBlock('formInfo', {
+              title: '协作备注（三级 formInfo）',
+              column: 1,
+              list: [createField({ type: 'TextArea', name: 'collabNote', label: '协作说明', block: true, props: { rows: 2, placeholder: '跨部门协作注意点' } })]
+            })
+          ]
+        })
+      ]
+    }),
+    createBlock('list', {
+      title: '交付里程碑（list → itemBlocks）',
+      name: 'milestones',
+      addText: '添加里程碑',
+      minLength: 1,
+      list: [
+        createField({ type: 'Input', name: 'title', label: '里程碑', rule: 'REQ', props: { placeholder: '例如：一期上线' } }),
+        createField({
+          type: 'RadioGroup',
+          name: 'status',
+          label: '状态',
+          rule: 'REQ',
+          props: {
+            options: [
+              { label: '进行中', value: 'doing' },
+              { label: '已完成', value: 'done' },
+              { label: '延期', value: 'delayed' }
+            ]
+          }
+        })
+      ],
+      itemBlocks: [
+        createBlock('object', {
+          name: 'window',
+          title: '时间窗口（item 内 object）',
+          column: 2,
+          list: [
+            createField({ type: 'Input', name: 'start', label: '开始', props: { placeholder: '2026-01' } }),
+            createField({ type: 'Input', name: 'end', label: '结束', props: { placeholder: '2026-03' } })
+          ]
+        }),
+        createBlock('list', {
+          title: '检查项（item 内再套 list）',
+          name: 'checks',
+          addText: '添加检查项',
+          list: [createField({ type: 'Input', name: 'item', label: '检查项', rule: 'REQ', props: { placeholder: '例如：灰度开关' } })],
+          itemBlocks: [
+            createBlock('formInfo', {
+              title: '检查说明（第四层 formInfo）',
+              column: 1,
+              list: [createField({ type: 'TextArea', name: 'detail', label: '说明', block: true, props: { rows: 2, placeholder: '验收标准' } })]
+            })
+          ]
+        })
+      ]
+    }),
+    createBlock('choice', {
+      title: '交付对象类型（choice → option.blocks）',
+      mode: 'single',
+      selectorName: 'deliveryTarget',
+      selectorInData: true,
+      options: [
+        createChoiceOption({
+          id: 'internal',
+          title: '内部团队',
+          blocks: [
+            createBlock('formInfo', {
+              title: '内部对接',
+              column: 2,
+              list: [
+                createField({ type: 'Input', name: 'teamName', label: '团队', rule: 'REQ', props: { placeholder: '例如：增长研发' } }),
+                createField({ type: 'Input', name: 'slackChannel', label: '频道', props: { placeholder: '#growth' } })
+              ],
+              blocks: [
+                createBlock('list', {
+                  title: '对接人',
+                  name: 'contacts',
+                  addText: '添加对接人',
+                  list: [
+                    createField({ type: 'Input', name: 'contactName', label: '姓名', rule: 'REQ', props: { placeholder: '对接人' } }),
+                    createField({ type: 'Input', name: 'role', label: '角色', props: { placeholder: '例如：产品' } })
+                  ]
+                })
+              ]
+            })
+          ]
+        }),
+        createChoiceOption({
+          id: 'external',
+          title: '外部客户',
+          blocks: [
+            createBlock('formInfo', {
+              title: '客户信息',
+              column: 2,
+              list: [
+                createField({ type: 'Input', name: 'customerName', label: '客户名', rule: 'REQ', props: { placeholder: '客户名称' } }),
+                createField({ type: 'Input', name: 'contractNo', label: '合同号', props: { placeholder: '合同编号' } })
+              ]
+            })
+          ]
+        })
+      ]
+    }),
+    createBlock('steps', {
+      title: '验收确认',
+      stepsStyle: 'focus',
+      showIndex: true,
+      items: [
+        createStep({
+          title: '能力成熟度矩阵',
+          column: 1,
+          list: [],
+          blocks: [
+            createBlock('matrixScale', {
+              name: 'maturity',
+              title: '',
+              rowTitle: '能力项',
+              layout: 'options',
+              fieldType: 'RadioGroup',
+              rows: [
+                { label: '需求澄清', name: 'clarify' },
+                { label: '联调质量', name: 'qa' },
+                { label: '上线复盘', name: 'retro' }
+              ],
+              options: [
+                { label: '较弱', value: 'low' },
+                { label: '一般', value: 'mid' },
+                { label: '较强', value: 'high' }
+              ]
+            })
+          ]
+        }),
+        createStep({
+          title: '遗留问题清单',
+          subtitle: '可再嵌套一层说明',
+          column: 1,
+          list: [],
+          blocks: [
+            createBlock('list', {
+              name: 'openIssues',
+              title: '',
+              minLength: 1,
+              list: [
+                createField({ type: 'Input', name: 'issue', label: '问题', rule: 'REQ', props: { placeholder: '遗留问题' } }),
+                createField({
+                  type: 'RadioGroup',
+                  name: 'severity',
+                  label: '严重度',
+                  props: {
+                    options: [
+                      { label: '高', value: 'high' },
+                      { label: '中', value: 'mid' },
+                      { label: '低', value: 'low' }
+                    ]
+                  }
+                })
+              ],
+              itemBlocks: [
+                createBlock('formInfo', {
+                  title: '跟进计划',
+                  column: 1,
+                  list: [createField({ type: 'TextArea', name: 'plan', label: '计划', block: true, props: { rows: 2, placeholder: '负责人 / 截止时间' } })]
+                })
+              ]
+            })
+          ]
+        })
+      ]
+    })
+  ]
+};
+
+const demoAnswers = {
+  projectName: '增长实验平台',
+  priority: 'p0',
+  owner: {
+    name: '张三',
+    email: 'zhangsan@company.com',
+    collabNote: '需与数据组周会同步实验口径'
+  },
+  milestones: [
+    {
+      title: '一期上线',
+      status: 'doing',
+      window: { start: '2026-01', end: '2026-03' },
+      checks: [
+        {
+          item: '灰度开关',
+          detail: '按租户白名单放量，回滚预案已评审'
+        }
+      ]
+    },
+    {
+      title: '二期报表',
+      status: 'delayed',
+      window: { start: '2026-04', end: '2026-05' },
+      checks: [{ item: '指标口径', detail: '与 BI 确认留存定义' }]
+    }
+  ],
+  deliveryTarget: 'internal',
+  teamName: '增长研发',
+  slackChannel: '#growth',
+  contacts: [
+    { contactName: '李四', role: '产品' },
+    { contactName: '王五', role: '后端' }
+  ],
+  maturity: {
+    clarify: 'high',
+    qa: 'mid',
+    retro: 'low'
+  },
+  openIssues: [
+    {
+      issue: '移动端矩阵表头在窄屏折行',
+      severity: 'mid',
+      plan: '下周跟进 form-creator SchemaContent 样式'
+    }
+  ]
+};
+
+const NestedBlocksContentExample = () => {
+  const [data, setData] = useState(demoAnswers);
+  const [cardMode, setCardMode] = useState('plain');
+  const bordered = cardMode === 'card';
+  const nestedSchema = useMemo(() => withBordered(nestedSchemaBase, bordered), [bordered]);
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Alert
+        type="info"
+        showIcon
+        message="多层 block 嵌套：填写 ↔ SchemaContent"
+        description={
+          <span>
+            覆盖 <Text code>formInfo→object→formInfo</Text>、<Text code>list→itemBlocks→list→itemBlocks</Text>、
+            <Text code>choice→option.blocks→formInfo→list</Text>、<Text code>steps(focus)→matrixScale / list</Text>
+            。「项目概况」与「验收确认」已开 showIndex：填写与答卷展示应为同一套连续序号（子模块不从 1
+            重起；steps 每步独立）。可用下方开关切换有边框 / 无边框查样式。
+          </span>
+        }
+      />
+      <Space wrap align="center">
+        <Text type="secondary">模块边框：</Text>
+        <Segmented
+          value={cardMode}
+          onChange={setCardMode}
+          options={[
+            { label: '无边框（非 card）', value: 'plain' },
+            { label: '有边框（card）', value: 'card' }
+          ]}
+        />
+      </Space>
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={12}>
+          <Card size="small" title={&#96;填写（SchemaRenderer · ${bordered ? '有边框' : '无边框'}）&#96;} bordered>
+            <SchemaRenderer
+              key={cardMode}
+              schema={nestedSchema}
+              formProps={{
+                data: demoAnswers,
+                onSubmit: values => setData(values)
+              }}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} lg={12}>
+          <Card size="small" title={&#96;答卷展示（SchemaContent · ${bordered ? '有边框' : '无边框'}）&#96;} bordered>
+            <SchemaContent key={cardMode} schema={nestedSchema} data={data} />
+          </Card>
+        </Col>
+      </Row>
+    </Space>
+  );
+};
+
+render(<NestedBlocksContentExample />);
+
+
+```
+
 - FormInfo 包装为表单字段
 - 用 form-info 的 FormModal + useDecorator 把 FormCreator 做成字段；复现外层 Part 嵌套导致模块标题变成二级标签
 - _FormCreator(@kne/form-creator)[import * as _FormCreator from "@kne/form-creator"],(@kne/form-creator/dist/index.css)[import "@kne/form-creator/dist/index.css"],_FormInfo(@kne/form-info)[import * as _FormInfo from "@kne/form-info"],(@kne/form-info/dist/index.css)[import "@kne/form-info/dist/index.css"],antd(antd)[import antd from "antd"]
@@ -2754,7 +3379,7 @@ import { SchemaContent, SchemaContentInner } from '@kne/form-creator';
     id: string,
     kind: 'formInfo' | 'list' | 'tableList' | 'editableList' | 'multiField' | 'matrixScale' | 'object' | 'choice' | 'steps',
     title?, subtitle?, column?, gap?, bordered?, important?,
-    name?, label?, addText?, addPosition?, maxLength?, minLength?, fieldType?, autoStep?,
+    name?, label?, addText?, addPosition?, maxLength?, minLength?, fieldType?, showLastSubmit?,
     layout?, rowTitle?, rule?, rows?, columns?, // matrixScale
     mode?, selectorName?, selectorInData?, discriminator?,
     stepsStyle?: 'default' | 'focus', // steps 导航样式，默认 default
@@ -2856,8 +3481,8 @@ FormCreator 不传 `languages` 时为单语言输入（与改造前一致，存�
 | object | 对象分组 | name, title, column, gap, bordered, list（字段名渲染为 `name.field`）, **blocks** |
 | choice | 选项分支 | title, **mode**(`single`\|`multiple`), **minLength** / **maxLength**（仅多选：最少/最多选几项）, selectorName, selectorInData, options[{ title, list, **blocks** }] |
 | multiField | 同类型多值 | name, label, fieldType, addText（不支持子模块） |
-| matrixScale | 矩阵量表（`@kne/form-info` MatrixScale）：每行共用同一 `fieldType` | name, title, **rowTitle**, **layout**（`options` 选项矩阵 \| `columns` 单元格矩阵 \| `field` 每行一个字段）, fieldType（默认 RadioGroup）, rule（如 `REQ`）, **rows**`[{ label, name }]`, **options**（layout=options）, **columns**`[{ label, name }]`（layout=columns）；不支持子模块 |
-| steps | 步骤表单 | title, subtitle, bordered, autoStep, stepsStyle（`default` 完整步骤条 / `focus` 突出当前步骤标题与分段进度）, items[{ title, column, list, **blocks** }] |
+| matrixScale | 矩阵量表（`@kne/form-info` MatrixScale）：每行共用同一 `fieldType` | name, title, **rowTitle**, **rowTitleWidth**, fieldType（默认 RadioGroup）, **layout**（由 fieldType 与 columns 自动推断，无需配置：RadioGroup/CheckboxGroup → `options`；其他类型有 columns → `columns`，否则 `field`）, rule（如 `REQ`）, **rows**`[{ label, name }]`, **options** / **columns**（可带 `width` / `span` / `min`，对齐 table-view）；不支持子模块 |
+| steps | 步骤表单 | title, subtitle, bordered, showLastSubmit（最后一步是否显示提交按钮，默认 true；兼容旧字段 `autoStep` / `advanceOnSubmit`）, stepsStyle（`default` 完整步骤条 / `focus` 突出当前步骤标题与分段进度）, items[{ title, column, list, **blocks** }] |
 
 `choice`：顶部同一条选项 UI；`single` 只挂载当前选项内容，`multiple` 平铺所有选中项。多选时可配置 `minLength` / `maxLength` 限制最少、最多选择几个（提交时校验；达到上限后未选项禁用）。JSON Schema 的 oneOf/anyOf 可分别映射为 `mode: 'single'/'multiple'`。`allOf` 无需独立 kind，展开为多个 sibling blocks 即可。
 

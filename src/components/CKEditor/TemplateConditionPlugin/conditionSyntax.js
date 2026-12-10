@@ -25,6 +25,7 @@ import {
   JOINER_OR,
   TEMPLATE_CONDITION_CLASS,
   LAYOUT_BLOCK,
+  LAYOUT_INLINE,
   TEMPLATE_CONDITION_CLAUSES_ATTR,
   TEMPLATE_CONDITION_HAS_ELSE_ATTR,
   TEMPLATE_CONDITION_JOINER_ATTR,
@@ -197,6 +198,108 @@ export const wrapConditionEvaluate = ({ subject, operator, value, clauses, joine
   return `{% if ${expr} %}${thenPart}{% endif %}`;
 };
 
+const containsHtmlTag = html => /<[a-zA-Z]/.test(String(html || ''));
+
+/** then/else 是否只含行内容（img/span/a…）；含 p/div/table 等则需块级壳 */
+const isInlineOnlyHtml = html => {
+  const source = String(html || '');
+  if (!source.trim()) {
+    return true;
+  }
+  return !/<(p|h[1-6]|div|ul|ol|li|figure|table|thead|tbody|tr|td|th|blockquote|section|article|header|footer|pre)\b/i.test(source);
+};
+
+const escapeAttr = value =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+/** then/else 含块级标签时包一层，便于 block 条件槽接收 */
+const ensureBlockFragment = html => {
+  const trimmed = String(html || '').trim();
+  if (!trimmed) {
+    return '<p></p>';
+  }
+  if (/^<(p|h[1-6]|div|ul|ol|figure|table|blockquote)\b/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `<p>${trimmed}</p>`;
+};
+
+/** 粗判 match 是否落在未闭合的 td/th 内（表格单元格无法安全插入块级 widget） */
+const isInsideTableCell = (html, offset) => {
+  const before = String(html || '').slice(0, offset);
+  const opens = (before.match(/<t[dh]\b[^>]*>/gi) || []).length;
+  const closes = (before.match(/<\/t[dh]>/gi) || []).length;
+  return opens > closes;
+};
+
+/**
+ * setData 前处理：then/else 里带 HTML（如 img）时，浏览器会把 `{% if %}` 拆成多个文本节点，
+ * 纯 text upcast 无法匹配完整条件。预先包成带 data-* 的条件壳：
+ * - 仅行内容 / 位于 td|th 内 → 行内 span（表格单元格不能插块级 object）
+ * - 含块级标签且不在单元格 → 块级 div
+ * 已是条件壳的片段先占位，避免重复包装。
+ */
+export const wrapLiquidConditionsForUpcast = html => {
+  if (!html || typeof html !== 'string' || !html.includes('{%')) {
+    return html;
+  }
+  const source = decodeLiquidTagEntities(html);
+  const shellRe = new RegExp(`<(span|div)\\b[^>]*\\b${TEMPLATE_CONDITION_CLASS}\\b[^>]*>[\\s\\S]*?<\\/\\1>`, 'gi');
+  const shells = [];
+  let work = source.replace(shellRe, full => {
+    const marker = `%%CK_COND_SHELL_${shells.length}%%`;
+    shells.push(full);
+    return marker;
+  });
+
+  const matches = findConditionMatches(work);
+  if (!matches.length) {
+    return source;
+  }
+
+  for (let i = matches.length - 1; i >= 0; i -= 1) {
+    const match = matches[i];
+    if (!containsHtmlTag(match.thenHtml) && !containsHtmlTag(match.elseHtml)) {
+      continue;
+    }
+    const { clauses, joiner } = normalizeConditionClauses(match);
+    const first = clauses[0] || {};
+    const preferInline =
+      isInsideTableCell(work, match.start) || (isInlineOnlyHtml(match.thenHtml) && isInlineOnlyHtml(match.elseHtml));
+    const layout = preferInline ? LAYOUT_INLINE : LAYOUT_BLOCK;
+    const tag = layout === LAYOUT_BLOCK ? 'div' : 'span';
+    const className =
+      layout === LAYOUT_BLOCK ? `${TEMPLATE_CONDITION_CLASS} ${TEMPLATE_CONDITION_CLASS}--block` : TEMPLATE_CONDITION_CLASS;
+    const attrs = [
+      `class="${className}"`,
+      `${TEMPLATE_CONDITION_LAYOUT_ATTR}="${layout}"`,
+      `${TEMPLATE_CONDITION_HAS_ELSE_ATTR}="${match.hasElse ? 'true' : 'false'}"`,
+      `${TEMPLATE_CONDITION_CLAUSES_ATTR}="${escapeAttr(JSON.stringify(clauses))}"`,
+      `${TEMPLATE_CONDITION_JOINER_ATTR}="${escapeAttr(joiner)}"`,
+      `${TEMPLATE_CONDITION_SUBJECT_ATTR}="${escapeAttr(first.subject || '')}"`,
+      `${TEMPLATE_CONDITION_OPERATOR_ATTR}="${escapeAttr(first.operator || OPERATOR_FILLED)}"`,
+      `${TEMPLATE_CONDITION_VALUE_ATTR}="${escapeAttr(first.value || '')}"`
+    ].join(' ');
+    const thenBody = layout === LAYOUT_BLOCK ? ensureBlockFragment(match.thenHtml) : String(match.thenHtml || '');
+    const elseBody = layout === LAYOUT_BLOCK ? ensureBlockFragment(match.elseHtml) : String(match.elseHtml || '');
+    const thenPart = `<${tag} class="${TEMPLATE_CONDITION_CLASS}__then" data-branch="then">${thenBody}</${tag}>`;
+    const elsePart = match.hasElse
+      ? `<${tag} class="${TEMPLATE_CONDITION_CLASS}__else" data-branch="else">${elseBody}</${tag}>`
+      : '';
+    const wrapped = `<${tag} ${attrs}>${thenPart}${elsePart}</${tag}>`;
+    work = `${work.slice(0, match.start)}${wrapped}${work.slice(match.end)}`;
+  }
+
+  shells.forEach((shellHtml, index) => {
+    work = work.split(`%%CK_COND_SHELL_${index}%%`).join(shellHtml);
+  });
+  return work;
+};
+
 /**
  * 模版校验：解码 Liquid 标签内 HTML 实体；旧版包拒绝比较算子时用本地 parse 占位。
  */
@@ -285,8 +388,6 @@ export const buildConditionModelAttributes = (input = {}, { hasElse, operators }
 const getAttr = (el, name) => el.getAttribute?.(name) || '';
 
 const VOID_TAGS = new Set(['br', 'hr', 'img', 'wbr']);
-
-const escapeAttr = value => String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
 /** 块级分支保留标题、段落和样式 class；文本用 textContent，避免把模版标签里的字符编成实体 */
 const serializeElementChildren = el => {
@@ -404,8 +505,19 @@ const unwrapConditionNode = (span, applyMarkers) => {
     return null;
   }
   const elseEl = span.querySelector(':scope > .ck-template-condition__else');
-  const thenHtml = applyMarkers(layout === LAYOUT_BLOCK ? serializeElementChildren(thenEl) : readBranchText(thenEl));
-  const elseHtml = applyMarkers(layout === LAYOUT_BLOCK ? serializeElementChildren(elseEl) : readBranchText(elseEl));
+  // 行内壳若含 img 等元素，不能只用 textContent，否则 getData 会丢掉图片
+  const readBranch = el => {
+    if (!el) {
+      return '';
+    }
+    if (layout === LAYOUT_BLOCK) {
+      return serializeElementChildren(el);
+    }
+    const hasElementChild = Array.from(el.childNodes || []).some(node => node.nodeType === 1 && node.tagName !== 'BR');
+    return hasElementChild ? serializeElementChildren(el) : readBranchText(el);
+  };
+  const thenHtml = applyMarkers(readBranch(thenEl));
+  const elseHtml = applyMarkers(readBranch(elseEl));
 
   span.setAttribute(TEMPLATE_CONDITION_LAYOUT_ATTR, layout);
   span.setAttribute(TEMPLATE_CONDITION_CLAUSES_ATTR, JSON.stringify(clauses));

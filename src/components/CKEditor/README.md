@@ -1389,7 +1389,7 @@ render(<ModalExample />);
 | 字段        | 说明                                                                                                                                                                                 | 类型   | 默认值 |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | ------ |
 | variables   | 可插入变量列表；项含 `name`、`label`、可选 `kind`（`interpolate` \| `raw`，默认 `interpolate`；旧值 `escape` 按 `raw` 处理）                                                         | array  | `[]`   |
-| previewData | 编辑区样式取值用的示例数据：内联样式里的变量（如 `background-color:{{themeColor}}`）在编辑区按此值显示（其次取 `variables[].example`），`getData()` 仍输出原变量；取不到值时保持原样 | object | `{}`   |
+| previewData | 编辑区取值用的示例数据：内联样式（如 `background-color:{{themeColor}}`）以及 `src` / `href`（如 `img src="{{ logoUrl \| raw }}"`）在编辑区按此值显示（其次取 `variables[].example`），`getData()` 仍输出原变量；取不到值时保持原样 | object | `{}`   |
 
 #### 邮件模版条件（TemplateConditionPlugin）
 
@@ -1398,6 +1398,7 @@ render(<ModalExample />);
 - `getData` / `onChange`：条件最外层保留 `data-template-condition-*`（含 `clauses` JSON 与 `joiner`；块级为 `data-template-condition-layout="block"`），内部是 Liquid `{% if %}`，多条件如 `{% if userName == 'VIP' and couponCode != blank %}…{% else %}…{% endif %}`
 - 算子白名单与 Liquid 写法：`truthy` → `name`、`falsy` → `name == false`、`filled` → `name != blank`、`empty` → `name == blank`、`eq` → `name == 'v'`、`neq` → `name != 'v'`、`gt` → `name > v`、`gte` → `name >= v`、`lt` → `name < v`、`lte` → `name <= v`；数值字段（如 `forloop.length` / `itemSchema` 里 `type: number`）下拉优先给比较算子；扁平多条件仅支持全 `and` 或全 `or`（Liquid 无括号分组、无 elsif）；then/else 可再套条件或循环 widget（套条件受 `allowNesting` 控制）；行内分支只能放行内条件/循环
 - 回填：仅识别本插件规范形态的 `{% if %}`（可带 `{% # ck-layout:block %}` 前缀表示块级）；混合 `and`/`or`、filter 或其它不规范表达式不 widget 化；旧的 lodash `<% if %>` 不再识别
+- then/else 含 HTML（如 `img`）时：`setData` 会先用 `wrapLiquidConditionsForUpcast` 包成条件壳再升格——仅行内容或位于 `td`/`th` 内时用行内 span（表格单元格无法插入块级 object），否则用块级 div；行内槽允许 `imageInline`
 
 #### templateCondition 参数（config.templateCondition）
 
@@ -1417,7 +1418,8 @@ render(<ModalExample />);
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | findUnbalancedTemplateTags   | 扫描 `{{ }}` / `{% %}` 是否配对，返回错误或 null                                                                                                                      |
 | validateTemplateHtml         | 安全语法校验，返回 `{ ok, error }`：只允许 `{{ path }}`、`{{ path \| raw }}`、规范形态的 `{% if %}` / `{% for %}` / `{% else %}` / `{% endif %}` / `{% endfor %}` 与块级注释，再用 liquidjs 解析配对 |
-| unwrapTemplateConditionSpans | 将编辑器中间态 condition span 转为 Liquid `{% if %}`                                                                                                                  |
+| unwrapTemplateConditionSpans | 将编辑器中间态 condition span/div 转为 Liquid `{% if %}`                                                                                                              |
+| wrapLiquidConditionsForUpcast | `setData` 前处理：then/else 含 HTML 时包成条件壳（表格单元格 / 仅行内容 → 行内 span，否则块级 div）；已是条件壳的片段不重复包装                                         |
 | unwrapTemplateLoopSpans      | 将编辑器中间态 loop span 转为 Liquid `{% for %}`                                                                                                                      |
 | buildConditionExpression     | 由 subject/operator/value 生成 Liquid 条件表达式                                                                                                                      |
 | findConditionMatches         | 在文本中找出规范形态的 if/else 匹配                                                                                                                                   |
