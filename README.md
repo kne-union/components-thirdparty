@@ -2557,6 +2557,14 @@ const BaseExample = createWithRemoteLoader({
                         props: {rows: 3, placeholder: '补充说明'}
                     }),
                     createField({
+                        type: 'TagInput',
+                        name: 'skills',
+                        label: '技能标签',
+                        block: true,
+                        description: '回车或空格添加',
+                        props: {placeholder: '输入后按回车或空格添加'}
+                    }),
+                    createField({
                         type: 'RadioGroupOther',
                         name: 'channel',
                         label: '了解渠道',
@@ -5670,7 +5678,7 @@ render(<ExtraToolbarExample />);
 | showActions | boolean | true | 是否展示提交/重置操作区（默认开启，可不传） |
 | languages | { value, label }[] | - | 多语言文案回退顺序，同 FormCreator；不传按 `zh-CN` → `en-US` |
 | actions | ReactNode \| false | - | 自定义操作区；不传则按 Schema `actions` / 默认居中「提交/重置」；`false` 隐藏 |
-| showSubmit | boolean | - | 覆盖 Schema；不传则读 `schema.actions.showSubmit`（默认 true） |
+| showSubmit | boolean | - | 仅控制**表单底部**提交按钮；不传则读 `schema.actions.showSubmit`（默认 true）。不影响 Steps 内最后一步提交（由模块 `showLastSubmit` 控制） |
 | showReset | boolean | - | 覆盖 Schema；不传则读 `schema.actions.showReset`（默认 true） |
 | submitText | string | - | 覆盖 Schema；不传则读 `schema.actions.submitText` 或「提交」 |
 | resetText | string | - | 覆盖 Schema；不传则读 `schema.actions.resetText` 或「重置」 |
@@ -5890,7 +5898,7 @@ FormCreator 不传 `languages` 时为单语言输入（与改造前一致，存�
 | choice | 选项分支 | title, **mode**(`single`\|`multiple`), **minLength** / **maxLength**（仅多选：最少/最多选几项）, selectorName, selectorInData, options[{ title, list, **blocks** }] |
 | multiField | 同类型多值 | name, label, fieldType, addText（不支持子模块） |
 | matrixScale | 矩阵量表（`@kne/form-info` MatrixScale）：每行共用同一 `fieldType` | name, title, **rowTitle**, **rowTitleWidth**, fieldType（默认 RadioGroup）, **layout**（由 fieldType 与 columns 自动推断，无需配置：RadioGroup/CheckboxGroup → `options`；其他类型有 columns → `columns`，否则 `field`）, rule（如 `REQ`）, **rows**`[{ label, name }]`, **options** / **columns**（可带 `width` / `span` / `min`，对齐 table-view）；不支持子模块 |
-| steps | 步骤表单 | title, subtitle, bordered, showLastSubmit（最后一步是否显示提交按钮，默认 true；兼容旧字段 `autoStep` / `advanceOnSubmit`）, stepsStyle（`default` 完整步骤条 / `focus` 突出当前步骤标题与分段进度）, items[{ title, column, list, **blocks** }] |
+| steps | 步骤表单 | title, subtitle, bordered, showLastSubmit（最后一步是否显示提交按钮，默认 true；与外层 `showSubmit` 无关；兼容旧字段 `autoStep` / `advanceOnSubmit`；内嵌提交按钮为圆角）, stepsStyle（`default` 完整步骤条 / `focus` 突出当前步骤标题与分段进度）, items[{ title, column, list, **blocks** }] |
 
 `choice`：顶部同一条选项 UI；`single` 只挂载当前选项内容，`multiple` 平铺所有选中项。多选时可配置 `minLength` / `maxLength` 限制最少、最多选择几个（提交时校验；达到上限后未选项禁用）。JSON Schema 的 oneOf/anyOf 可分别映射为 `mode: 'single'/'multiple'`。`allOf` 无需独立 kind，展开为多个 sibling blocks 即可。
 
@@ -5898,8 +5906,10 @@ FormCreator 不传 `languages` 时为单语言输入（与改造前一致，存�
 
 #### 字段类型
 
-基础：Input、TextArea、InputNumber、Switch、Checkbox、DatePicker  
-选择：Select、RadioGroup、CheckboxGroup、RadioGroupOther、CheckboxGroupOther、SuperSelect、SuperSelectPlus
+基础：Input、TextArea、TagInput、InputNumber、Switch、Checkbox、DatePicker、Rate、Slider  
+选择：Select、Cascader、TreeSelect、RadioGroup、CheckboxGroup、RadioGroupOther、CheckboxGroupOther、SuperSelect、SuperSelectPlus
+
+`TagInput` 值为 `string[]`，基于 `@kne/react-form-antd@>=4.1.15`（回车/空格分词添加标签）。
 
 `RadioGroup` / `CheckboxGroup` / `RadioGroupOther` / `CheckboxGroupOther` 的 `props` 额外支持（透传 `@kne/react-form-antd@>=4.1.14`）：
 
