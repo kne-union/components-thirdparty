@@ -5,7 +5,7 @@ describe('CKEditor preset', () => {
     resetCKEditorPreset();
   });
 
-  test('stores defaults on globalThis and merges later calls', () => {
+  test('stores defaults on window and merges later calls', () => {
     const upload = () => 'preset-url';
     preset({
       uploadAdapter: { upload },
@@ -21,7 +21,7 @@ describe('CKEditor preset', () => {
       placeholder: 'preset',
       toolbar: { items: ['bold'] }
     });
-    expect(globalThis.__KNE_COMPONENTS_THIRDPARTY_CKEDITOR_PRESET__).toBe(stored);
+    expect(window.__KNE_COMPONENTS_THIRDPARTY_CKEDITOR_PRESET__).toBe(stored);
   });
 
   test('instance props override preset, nested objects merge', () => {
