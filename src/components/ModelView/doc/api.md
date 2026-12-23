@@ -44,6 +44,6 @@
 #### 注意事项
 
 - 模型文件仅支持 GLB 格式
-- 首次使用会自动加载 model-viewer 库
+- 首次使用会自动加载 model-viewer 库，并默认启用 Meshopt（`EXT_meshopt_compression`）解码
 - 建议配合 poster 属性提供加载预览图
 - cameraControls 和 autoRotate 可以同时启用
