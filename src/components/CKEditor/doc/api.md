@@ -16,7 +16,7 @@
 | config          | CKEditor 5 配置，与内置 `defaultConfig` 深合并                                                                                                                                       | object   | 见下方 config                               |
 | plugins         | 追加的 CKEditor 插件类                                                                                                                                                               | array    | []                                          |
 | locale          | 界面语言，`zh-CN` 或 `en` 等；未传时使用 `@kne/global-context` 的 `locale`                                                                                                           | string   | 上下文 locale                               |
-| uploadAdapter   | 图片上传与粘贴转存；富文本下亦作为 `modelUpload` / `videoUpload` 的默认合并源                                                                                                        | object   | `preset.apis.file` 的 `upload`、`uploadUrl` |
+| uploadAdapter   | 图片上传与粘贴转存；富文本下亦作为 `modelUpload` / `videoUpload` 的默认合并源。未传时先用 `CKEditor.preset` 的 `uploadAdapter`，再回退应用 `preset.apis.file` 的 `upload`、`uploadUrl` | object   | `CKEditor.preset` / 应用 `preset.apis.file` |
 | liveComponent   | **兼容简写**。与 `config.liveComponent` 合并；推荐直接写在 `config.liveComponent`（见下表）                                                                                          | object   | `{}`                                        |
 | formCreator     | **兼容简写**。与 `config.formCreator` 合并；推荐直接写在 `config.formCreator`（见下表）                                                                                              | object   | `{}`                                        |
 | model3d         | 3D 模型预览扩展参数，与 `config.model3d` 合并，见下表                                                                                                                                | object   | 见 `defaultConfig.model3d`                  |
@@ -26,6 +26,21 @@
 | onFocus         | 编辑器获得焦点回调                                                                                                                                                                   | function | -                                           |
 | onBlur          | 编辑器失焦回调；作为表单项时由 `useDecorator` 注入，用于触发失焦校验                                                                                                                 | function | -                                           |
 | readOnly        | 只读模式：开启 CKEditor 只读（`disabled`）并隐藏工具栏，不回调 `onChange`                                                                                                            | boolean  | false                                       |
+
+#### preset
+
+`CKEditor.preset(options)` 全局设置默认参数，应用入口调用一次即可。多次调用深合并；数组与函数整体替换。实例属性覆盖 preset，同名对象再与 preset 深合并。
+
+可预设：`className`、`style`、`isMarkdown`、`config`、`plugins`、`locale`、`uploadAdapter`、`liveComponent`、`formCreator`、`model3d`、`markdownOptions`。`value`、`onChange`、`onFocus`、`onBlur`、`readOnly` 与表单字段属性不走 preset。
+
+`CKEditor.Field`、`CKEditor.Content`、`TemplateEditor`、FormCreator 的 CKEditor 字段共用同一份 preset。preset 挂在 `globalThis`，宿主须调用远程模块导出的 `preset` / `CKEditor.preset`，不要在业务仓再打包一份。
+
+| 方法名 | 参数 | 返回值 | 说明 |
+| --- | --- | --- | --- |
+| preset | options: object | object | 写入并返回当前全局默认参数 |
+| getCKEditorPreset | - | object | 读取当前全局默认参数 |
+
+远程加载：`components-thirdparty:CKEditor@preset`。
 
 #### 工具栏宽度
 
@@ -45,7 +60,7 @@
 | formCreator     | 传给 `SchemaRenderer` 的扩展参数，需与编辑区 `Field` 侧配置一致                            | object  | -      |
 | model3d         | 传给预览区 `model-viewer` 的属性与全屏等行为配置                                           | object  | -      |
 | isMarkdown      | 为 `true` 时 `children` 按 Markdown 渲染（markdown-components-render），支持 md-components | boolean | false  |
-| markdownOptions | 仅 Markdown：`{ components, variables }`，需与编辑区 `Field` 一致                          | object  | -      |
+| markdownOptions | 仅 Markdown：`{ components, variables }`，需与编辑区 `Field` 一致；未传时使用 `CKEditor.preset` | object  | -      |
 
 #### 预览行为
 
