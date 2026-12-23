@@ -33,22 +33,22 @@ const mergeValues = (base, override) => {
 };
 
 const getStore = () => {
-  if (!globalThis[GLOBAL_KEY] || !isPlainObject(globalThis[GLOBAL_KEY])) {
-    globalThis[GLOBAL_KEY] = {};
+  if (!window[GLOBAL_KEY] || !isPlainObject(window[GLOBAL_KEY])) {
+    window[GLOBAL_KEY] = {};
   }
-  return globalThis[GLOBAL_KEY];
+  return window[GLOBAL_KEY];
 };
 
 export const getCKEditorPreset = () => getStore();
 
 export const resetCKEditorPreset = () => {
-  globalThis[GLOBAL_KEY] = {};
-  return globalThis[GLOBAL_KEY];
+  window[GLOBAL_KEY] = {};
+  return window[GLOBAL_KEY];
 };
 
 /**
  * 全局设置 CKEditor 默认参数。多次调用会深合并；数组与函数整体替换。
- * 状态挂在 globalThis，CKEditor / TemplateEditor / FormCreator 各自打包时仍共用同一份。
+ * 状态挂在 window，CKEditor / TemplateEditor / FormCreator 各自打包时仍共用同一份。
  */
 const preset = (options = {}) => {
   const store = getStore();

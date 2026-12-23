@@ -33,7 +33,7 @@
 
 可预设：`className`、`style`、`isMarkdown`、`config`、`plugins`、`locale`、`uploadAdapter`、`liveComponent`、`formCreator`、`model3d`、`markdownOptions`。`value`、`onChange`、`onFocus`、`onBlur`、`readOnly` 与表单字段属性不走 preset。
 
-`CKEditor.Field`、`CKEditor.Content`、`TemplateEditor`、FormCreator 的 CKEditor 字段共用同一份 preset。preset 挂在 `globalThis`，宿主须调用远程模块导出的 `preset` / `CKEditor.preset`，不要在业务仓再打包一份。
+`CKEditor.Field`、`CKEditor.Content`、`TemplateEditor`、FormCreator 的 CKEditor 字段共用同一份 preset。preset 挂在 `window`，宿主须调用远程模块导出的 `preset` / `CKEditor.preset`，不要在业务仓再打包一份。
 
 | 方法名 | 参数 | 返回值 | 说明 |
 | --- | --- | --- | --- |
