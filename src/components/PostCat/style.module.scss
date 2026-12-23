@@ -179,13 +179,24 @@ $method-colors: (
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex: 1;
+  min-height: 0;
 }
 
 .menu-body {
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
   padding: 6px;
   border-radius: 8px;
   background: #f7f8fa;
+}
+
+.open-api-menu-drawer {
+  .open-api-aside-inner {
+    height: var(--kne-modal-content-height, 100%);
+    min-height: 0;
+  }
 }
 
 .menu-body-inner {
@@ -236,6 +247,10 @@ $method-colors: (
     color: rgba(0, 0, 0, 0.45);
   }
 
+  :global(.ant-tree-list-holder) {
+    overflow-x: hidden;
+  }
+
   .menu-item {
     display: flex;
     width: 100%;
@@ -243,7 +258,7 @@ $method-colors: (
 }
 
 .tree-tag-node {
-  margin-top: 4px;
+  padding-top: 4px;
   font-weight: 500;
 }
 

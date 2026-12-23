@@ -4,7 +4,6 @@ import { DownOutlined, FolderOutlined, PlusOutlined, SearchOutlined } from '@ant
 import { useIntl } from '@kne/react-intl';
 import classnames from 'classnames';
 import withLocale from '../withLocale';
-import ScrollArea from '../ScrollArea';
 import style from '../style.module.scss';
 
 export const MethodTag = ({ method, className }) => (
@@ -18,6 +17,31 @@ const ApiMenu = withLocale(({ data, cases = [], caseCounts, currentKey, onChange
   const { formatMessage } = useIntl();
   const [keyword, setKeyword] = useState('');
   const [expandedKeys, setExpandedKeys] = useState(null);
+  const bodyRef = useRef(null);
+  const [treeHeight, setTreeHeight] = useState(0);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) {
+      return undefined;
+    }
+    let frame = 0;
+    const update = () => {
+      const styles = getComputedStyle(el);
+      const next = Math.max(0, Math.floor(el.clientHeight - parseFloat(styles.paddingTop) - parseFloat(styles.paddingBottom)));
+      setTreeHeight(prev => (prev === next ? prev : next));
+    };
+    update();
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    });
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, []);
 
   const { treeData, allKeys, nodeMap } = useMemo(() => {
     const search = keyword.trim().toLowerCase();
@@ -106,33 +130,37 @@ const ApiMenu = withLocale(({ data, cases = [], caseCounts, currentKey, onChange
           />
         )}
       </div>
-      <ScrollArea className={style['menu-body']}>
+      <div ref={bodyRef} className={style['menu-body']}>
         {treeData.length > 0 ? (
-          <Tree
-            blockNode
-            className={style['api-tree']}
-            treeData={treeData}
-            switcherIcon={<DownOutlined />}
-            expandedKeys={keyword.trim() ? allKeys : expandedKeys || allKeys}
-            onExpand={keys => setExpandedKeys(keys)}
-            selectedKeys={selectedKeys}
-            onSelect={(keys, { node }) => {
-              if (node.key.startsWith('tag:')) {
-                return;
-              }
-              onChange && onChange(nodeMap[node.key]);
-            }}
-            onClick={(e, node) => {
-              if (node.key.startsWith('tag:')) {
-                const keys = expandedKeys || allKeys;
-                setExpandedKeys(keys.includes(node.key) ? keys.filter(key => key !== node.key) : [...keys, node.key]);
-              }
-            }}
-          />
+          treeHeight > 0 && (
+            <Tree
+              blockNode
+              virtual
+              height={treeHeight}
+              className={style['api-tree']}
+              treeData={treeData}
+              switcherIcon={<DownOutlined />}
+              expandedKeys={keyword.trim() ? allKeys : expandedKeys || allKeys}
+              onExpand={keys => setExpandedKeys(keys)}
+              selectedKeys={selectedKeys}
+              onSelect={(keys, { node }) => {
+                if (node.key.startsWith('tag:')) {
+                  return;
+                }
+                onChange && onChange(nodeMap[node.key]);
+              }}
+              onClick={(e, node) => {
+                if (node.key.startsWith('tag:')) {
+                  const keys = expandedKeys || allKeys;
+                  setExpandedKeys(keys.includes(node.key) ? keys.filter(key => key !== node.key) : [...keys, node.key]);
+                }
+              }}
+            />
+          )
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={formatMessage({ id: 'PostCatNoApi' })} />
         )}
-      </ScrollArea>
+      </div>
     </div>
   );
 });

@@ -188,7 +188,7 @@ const OpenApiView = createWithRemoteLoader({
         >
           {aside}
         </div>
-        <Drawer open={menuOpen} footer={null} placement="left" title={formatMessage({ id: 'PostCatApiList' })} onClose={() => setMenuOpen(false)}>
+        <Drawer className={style['open-api-menu-drawer']} bodyScroll={false} open={menuOpen} footer={null} placement="left" title={formatMessage({ id: 'PostCatApiList' })} onClose={() => setMenuOpen(false)}>
           {aside}
         </Drawer>
         <div className={style['open-api-main']}>
