@@ -98,6 +98,7 @@ import useControlValue from '@kne/use-control-value';
 import { useIntl } from '@kne/react-intl';
 import merge from 'lodash/merge';
 import withLocale from './withLocale';
+import preset, { resolveCKEditorProps, FIELD_PRESET_KEYS, CONTENT_PRESET_KEYS } from './preset';
 import buildCKEditorI18n from './buildI18n';
 import style from './style.module.scss';
 import './ckeditor5-content.css';
@@ -540,7 +541,7 @@ const defaultConfig = {
   }
 };
 
-const CKEditorFieldView = withLocale(
+const CKEditorFieldViewInner = withLocale(
   ({
     className,
     style: customStyle,
@@ -760,6 +761,8 @@ const CKEditorFieldView = withLocale(
     );
   }
 );
+
+const CKEditorFieldView = props => <CKEditorFieldViewInner {...resolveCKEditorProps(props, FIELD_PRESET_KEYS)} />;
 
 const isNumberValueType = valueType => valueType === 'number' || valueType === 'integer';
 const isNumericCompareOperator = op => ['gt', 'gte', 'lt', 'lte'].includes(String(op || '').trim());
@@ -1005,15 +1008,16 @@ const CKEditor = createWithRemoteLoader({
 
 CKEditor.Field = CKEditorField;
 
-const CKContent = ({
-  className,
-  children,
-  isMarkdown,
-  markdownOptions,
-  liveComponent: liveComponentProp,
-  formCreator: formCreatorProp,
-  model3d: model3dProp
-}) => {
+const CKContent = rawProps => {
+  const {
+    className,
+    children,
+    isMarkdown,
+    markdownOptions,
+    liveComponent: liveComponentProp,
+    formCreator: formCreatorProp,
+    model3d: model3dProp
+  } = resolveCKEditorProps(rawProps, CONTENT_PRESET_KEYS);
   const ref = useRef(null);
   const themeToken = useGlobalValue('themeToken');
   const locale = useGlobalValue('locale');
@@ -1108,8 +1112,10 @@ const CKContent = ({
 };
 
 CKEditor.Content = CKContent;
+CKEditor.preset = preset;
 
 export { formatToolbarDropdownMaxWidth, getToolbarDropdownMaxWidthStyle, useToolbarDropdownMaxWidth } from './toolbarDropdownMaxWidth';
+export { default as preset, getCKEditorPreset } from './preset';
 export { EMAIL_STYLE_DEFINITIONS, EMAIL_TOOLBAR_ITEMS, EMAIL_STYLE_CSS } from './emailStyles';
 export { toEmailHtml } from './emailExport';
 export {
