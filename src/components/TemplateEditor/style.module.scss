@@ -108,6 +108,61 @@
   border: 0;
 }
 
+.subject {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 4px 0 11px;
+  border: 1px solid var(--font-color-grey-2, #d9d9d9);
+  border-radius: var(--radius-default, 6px);
+  background: #fff;
+
+  &:focus-within {
+    border-color: var(--primary-color, #1677ff);
+    box-shadow: 0 0 0 2px var(--primary-color-bg, #e6f4ff);
+  }
+
+  &.is-readonly {
+    background: var(--font-color-grey-4, #f5f5f5);
+  }
+}
+
+.subject-input {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  line-height: 30px;
+  outline: none;
+}
+
+.subject-var {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 2px;
+  padding: 0 8px;
+  border: 1px solid #91caff;
+  border-radius: 999px;
+  background: #e6f4ff;
+  color: #0958d9;
+  font-size: 12px;
+  line-height: 20px;
+  vertical-align: middle;
+  user-select: none;
+}
+
+.subject-insert {
+  flex: none;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--primary-color, #1677ff);
+  font-size: 13px;
+  line-height: 30px;
+  cursor: pointer;
+}
+
 @include resp.mobile-container {
   .toolbar {
     padding: 10px 12px;

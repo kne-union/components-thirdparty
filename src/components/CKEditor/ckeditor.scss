@@ -372,7 +372,8 @@
   transform: translateY(var(--nav-height));
 }
 
-// 弹窗 / 抽屉内吸顶相对弹层滚动区，不需要避开页面导航
+// 弹窗 / 抽屉内吸顶相对弹层滚动区，不需要避开页面导航。
+// fixed 的 top 由 StickyContainingBlockPlugin 从视口坐标换算到实际包含块，避免祖先 transform / container-type 把工具栏再往下推。
 .ck.ck-editor.ck-editor_in-dialog .ck.ck-sticky-panel .ck-sticky-panel__content_sticky {
   transform: none;
 }

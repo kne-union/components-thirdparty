@@ -11,6 +11,7 @@ import get from 'lodash/get';
 import set from 'lodash/set';
 import classnames from 'classnames';
 import CKEditor, { EMAIL_STYLE_DEFINITIONS, EMAIL_TOOLBAR_ITEMS, toEmailHtml } from '@components/CKEditor';
+import TemplateSubjectField from './subjectField';
 import withLocale from './withLocale';
 import style from './style.module.scss';
 
@@ -97,7 +98,7 @@ const useTextBridge = (isText, value, onChange) => {
 
 const EMPTY_VARIABLES = [];
 
-const TemplateEditorField = withLocale(
+const TemplateEditorBody = withLocale(
   ({
     type = 'html',
     value,
@@ -265,6 +266,8 @@ const TemplateEditorField = withLocale(
     );
   }
 );
+
+const TemplateEditorField = props => (props.type === 'subject' ? <TemplateSubjectField {...props} /> : <TemplateEditorBody {...props} />);
 
 const TemplateEditor = createWithRemoteLoader({
   modules: ['components-core:FormInfo@hooks']

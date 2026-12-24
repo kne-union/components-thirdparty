@@ -80,6 +80,7 @@ import { wrapLiquidConditionsForUpcast } from './TemplateConditionPlugin/conditi
 import FormCreatorPlugin from './FormCreatorPlugin';
 import EmailStylePlugin from './emailStylePlugin';
 import DialogToolbarLayoutPlugin from './dialogToolbarLayout';
+import StickyContainingBlockPlugin from './stickyContainingBlockPlugin';
 import MarkdownComponentsPlugin from './MarkdownComponentsPlugin';
 import MarkdownComponentsView from './MarkdownComponentsPlugin/MarkdownComponentsView';
 
@@ -160,7 +161,8 @@ const defaultPlugins = [
   Style,
   SelectAll,
   OssUploadAdapterPlugin,
-  DialogToolbarLayoutPlugin
+  DialogToolbarLayoutPlugin,
+  StickyContainingBlockPlugin
 ];
 
 const richTextPlugins = [

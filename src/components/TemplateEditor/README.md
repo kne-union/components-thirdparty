@@ -13,6 +13,7 @@ TemplateEditor 是邮件 / 通知模板编辑器，基于 CKEditor 的邮件工�
 - 预览使用 liquidjs 渲染示例数据，未提供示例值的变量显示为 `[变量名]`；语法错误时给出提示
 - 可选的邮件主题预览（信封头），主题同样支持变量
 - 预览在沙箱 iframe 中渲染，样式与页面隔离、模版脚本不执行；链接一律在新标签页打开（页内锚点除外）；支持电脑 / 手机宽度切换
+- 邮件主题可用 `type="subject"`：单行编辑，变量显示为标签，右侧插入变量，输出仍是 `{{ name }}` 纯文本
 - 与 JSONEditor 用法一致：默认导出可直接作为 FormInfo 表单字段，`TemplateEditor.Field` 可独立使用
 - 导出 `renderTemplate`，业务侧可用同一套规则渲染模板
 
@@ -164,6 +165,35 @@ const FormExample = createWithRemoteLoader({
 });
 
 render(<FormExample />);
+
+```
+
+- 主题模式
+- type="subject" 时用单行输入编辑邮件主题：变量显示为标签，右侧可插入变量，没有预览；onChange 输出仍是带 {{ name }} 的纯文本
+- _TemplateEditor(@components/TemplateEditor),antd(antd)
+
+```jsx
+const { default: TemplateEditor } = _TemplateEditor;
+const { Flex, Typography } = antd;
+const { useState } = React;
+
+const variables = [
+  { name: 'companyName', label: '公司名称' },
+  { name: 'jobName', label: '职位' }
+];
+
+const SubjectExample = () => {
+  const [subject, setSubject] = useState('{{ companyName }}【{{ jobName }}】面试邀请函');
+  return (
+    <Flex vertical gap={12}>
+      <TemplateEditor.Field type="subject" value={subject} onChange={setSubject} variables={variables} />
+      <Typography.Text type="secondary">onChange 输出的主题：</Typography.Text>
+      <Typography.Paragraph code>{subject}</Typography.Paragraph>
+    </Flex>
+  );
+};
+
+render(<SubjectExample />);
 
 ```
 
@@ -388,7 +418,7 @@ render(<LoopExample />);
 
 | 属性名 | 说明 | 类型 | 默认值 |
 | --- | --- | --- | --- |
-| type | 模板类型：`html` 富文本邮件；`text` 纯文本（短信等），编辑器内仍可插入变量与行内条件，但 `value` / `onChange` 为纯文本 | `'html'` \| `'text'` | `'html'` |
+| type | 模板类型：`html` 富文本邮件；`text` 纯文本（短信等），编辑器内仍可插入变量与行内条件，但 `value` / `onChange` 为纯文本；`subject` 单行主题，变量显示为标签，右侧可插入变量，无预览 | `'html'` \| `'text'` \| `'subject'` | `'html'` |
 | value | 模板内容（Liquid 语法）；`type="html"` 为 HTML，`type="text"` 为纯文本 | string | - |
 | onChange | 内容变化回调 | function(value: string) | - |
 | variables | 可插入的普通模板变量（标量），`name` 支持 `a.b` 路径 | `{ name: string, label?: string }[]` | `[]` |
@@ -409,6 +439,7 @@ render(<LoopExample />);
 - 没有 `variables` 时工具栏不显示「插入变量」，没有 `loopVariables` 时不显示「循环」；`condition={false}` 时不显示「条件」；`loop={false}` 时不显示「循环」
 - 预览流程：`validateTemplateHtml` 校验 → `toEmailHtml` inline 邮件样式 → liquidjs 渲染（`outputEscape: 'escape'`，`{{ name | raw }}` 原样输出；支持 `{% for %}`）→ 链接统一加 `target="_blank" rel="noopener noreferrer"` → 沙箱 iframe（不允许脚本，允许弹出新标签页）
 - 文本模式：工具栏只保留撤销、重做、插入变量、条件、循环；条件/循环只能是行内（块级会跨段落，转成文本后无法识别回壳）；每个段落输出为一行，`<br>` 输出为换行，粗体等格式不进入输出；预览不做 HTML 转义，以短信气泡展示并统计字数
+- 主题模式（`type="subject"`）：单行输入，禁止换行；`{{ name }}` 显示为变量标签，`value` / `onChange` 仍是带 `{{ name }}` 的纯文本；没有编辑/预览切换，也不使用 `height`、`previewData`、`subject`、`condition`、`loop`；`readOnly` 或表单 `disabled` 时不可编辑，并隐藏「插入变量」
 - `variables` / `loopVariables` / `condition` / `loop` / `config` 建议在组件外定义或 `useMemo`，避免每次渲染生成新对象
 
 ### TemplateEditor（默认导出）

@@ -32,6 +32,21 @@
       ]
     },
     {
+      "title": "主题模式",
+      "description": "type=\"subject\" 时用单行输入编辑邮件主题：变量显示为标签，右侧可插入变量，没有预览；onChange 输出仍是带 {{ name }} 的纯文本",
+      "code": "./subject.js",
+      "scope": [
+        {
+          "name": "_TemplateEditor",
+          "packageName": "@components/TemplateEditor"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        }
+      ]
+    },
+    {
       "title": "文本模式（短信）",
       "description": "type=\"text\" 时仍用 CKEditor 插入变量、行内条件与循环，但 value / onChange 是纯文本（每行一段、丢弃格式），预览以短信气泡展示渲染结果与字数；contactPhone 未提供示例值，预览中以 [联系电话] 占位",
       "code": "./sms.js",
