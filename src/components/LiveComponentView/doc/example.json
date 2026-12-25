@@ -78,6 +78,25 @@
       ]
     },
     {
+      "title": ".live 包预览",
+      "description": "加载真实的 hello-card.live 文件并按 manifest 渲染，也可以上传本地 .live 文件预览",
+      "code": "./live-package.js",
+      "scope": [
+        {
+          "name": "_LiveComponentView",
+          "packageName": "@components/LiveComponentView"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        },
+        {
+          "name": "helloCardLive",
+          "packageName": "@components/LiveComponentView/doc/hello-card.live"
+        }
+      ]
+    },
+    {
       "title": "远程内容拉取",
       "description": "LiveComponentView.Fetch 通过内容 url / loader 拉取配置后渲染，业务 props（如 headline）直接写在组件上",
       "code": "./fetch.js",

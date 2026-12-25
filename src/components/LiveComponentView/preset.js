@@ -1,5 +1,9 @@
+import lodash from 'lodash';
+import dayjs from 'dayjs';
+
+/** 与 LiveComponentEditor 默认 libs 对齐，预览声明了这些库的 .live 包时可直接渲染 */
 export const globalParams = {
-  libs: {}
+  libs: { lodash, dayjs }
 };
 
 export const getLibs = () => globalParams.libs;

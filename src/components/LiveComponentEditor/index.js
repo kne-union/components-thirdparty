@@ -1,21 +1,29 @@
 import { createWithRemoteLoader } from '@kne/remote-loader';
 import { encode } from 'plantuml-encoder';
 import { decodeLiveComponentConfig } from '@components/LiveComponentView/decodeConfig';
-import { App, Tabs, Flex, Segmented, Splitter, Collapse, Button, Space, Empty, Tooltip, Popover } from 'antd';
+import { App, Tabs, Flex, Segmented, Splitter, Button, Dropdown, Space, Empty, Tooltip, Popover } from 'antd';
 import { useIsMobile, usePopupContainer } from '@kne/responsive-utils';
 import {
-  MenuOutlined,
+  CodeOutlined,
   SplitCellsOutlined,
   EyeOutlined,
   CopyOutlined,
   LinkOutlined,
-  SnippetsOutlined,
+  ImportOutlined,
   SaveOutlined,
   FormOutlined,
   MenuUnfoldOutlined,
   ArrowUpOutlined,
   SelectOutlined,
-  EllipsisOutlined
+  EllipsisOutlined,
+  DownloadOutlined,
+  DownOutlined,
+  FolderOpenOutlined,
+  FileAddOutlined,
+  UndoOutlined,
+  RedoOutlined,
+  HistoryOutlined,
+  LockOutlined
 } from '@ant-design/icons';
 import CodeEditor from '@components/CodeEditor';
 import LiveComponentView from '@components/LiveComponentView';
@@ -23,7 +31,7 @@ import useRefCallback from '@kne/use-ref-callback';
 import lodash from 'lodash';
 import { transform, debounce, throttle, isEqual } from 'lodash';
 import dayjs from 'dayjs';
-import { useState, useRef, useEffect, useMemo, useImperativeHandle, forwardRef } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useImperativeHandle, forwardRef } from 'react';
 import classnames from 'classnames';
 import { createRoot } from 'react-dom/client';
 import { useIntl } from '@kne/react-intl';
@@ -32,14 +40,8 @@ import SiteFilePanel, { SaveAsModal } from './SiteFilePanel';
 import ContentShareModal from './ContentShareModal';
 import AiAssistPanel from './AiAssistPanel';
 import AiIcon from './AiIcon';
-import {
-  createSiteApi,
-  DEFAULT_USER_SITES_STORAGE_KEY,
-  isLocalStorageHost,
-  mergeSites,
-  readUserSites,
-  writeEditorSelection
-} from './siteApi';
+import ReferencePanel from './ReferencePanel';
+import { createSiteApi, DEFAULT_USER_SITES_STORAGE_KEY, isLocalStorageHost, mergeSites, readUserSites, writeEditorSelection } from './siteApi';
 import { extractSelectionFromContent, applySelectionToContent, mergeSuggestedProps } from './aiSelection';
 import { installAiSiteMock, uninstallAiSiteMock, AI_MOCK_HOST } from './aiSiteMock';
 import { getLibs } from '@components/LiveComponentView';
@@ -56,7 +58,18 @@ import {
   revealEditorPosition,
   scrollElementsIntoView
 } from './previewLocate';
-import { PropsEditor, ScopeEditor, createRowId, getEmptyDefaultValue, validatePropsRows, validateScopeRows } from './ParamsEditor';
+import { PropsEditor, ScopeEditor, validatePropsRows, validateScopeRows } from './ParamsEditor';
+import { createRowId, getEmptyDefaultValue } from './paramRows';
+import LivePackageWorkspace from '@components/LivePackage/LivePackageWorkspace';
+import { parseLivePackage } from '@components/LivePackage/parse';
+import { encodeLiveStorage } from '@components/LivePackage/zip';
+import { downloadLivePackage } from '@components/LivePackage/download';
+import { packageFromLegacyConfig } from '@components/LivePackage/legacy';
+import { createEmptyPackage } from '@components/LivePackage/defaults';
+import { injectPackageInfo } from '@components/LivePackage/manifestForm';
+import workspaceStyle from '@components/LivePackage/workspace.module.scss';
+import HistoryPanel from './HistoryPanel';
+import { useEditorHistory } from './useEditorHistory';
 import style from './style.module.scss';
 
 // 标签区宽度低于该值时，桌面版单行工具栏放不下
@@ -177,11 +190,7 @@ const SafeRender = createWithRemoteLoader({
 });
 
 const LiveComponentEditorCore = createWithRemoteLoader({
-  modules: [
-    'components-core:FormInfo',
-    'components-core:Common@SimpleBar',
-    'components-core:Drawer'
-  ]
+  modules: ['components-core:FormInfo', 'components-core:Common@SimpleBar', 'components-core:Drawer']
 })(
   withLocale(
     forwardRef(
@@ -201,7 +210,10 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           siteActionsOpen = true,
           userSitesStorageKey = DEFAULT_USER_SITES_STORAGE_KEY,
           transformContentUrl = null,
-          enableSourceLocate = true
+          enableSourceLocate = true,
+          packageInfo,
+          history = true,
+          readOnly = false
         },
         ref
       ) => {
@@ -218,6 +230,18 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           }, 300);
         }
         const [params, setParams] = useState(() => mergeParams(defaultValue));
+        const [packageState, setLivePackage] = useState(null);
+        const packageInfoKey = JSON.stringify(packageInfo);
+        // 按内容比较，避免宿主每次渲染传入新对象时重复生成
+        // 环境注入的工具库：全局预设加 libs 属性
+        const envLibsRef = useRef(null);
+        envLibsRef.current = Object.assign({}, getLibs(), libs);
+        const livePackage = useMemo(
+          () => packageState && injectPackageInfo(packageState, packageInfoKey && JSON.parse(packageInfoKey)),
+          [packageState, packageInfoKey]
+        );
+        const [packageStorage, setPackageStorage] = useState('');
+        const liveFileInputRef = useRef(null);
         const [propsRows, setPropsRows] = useState(() => buildPropsRows(params.props));
         const [scopeRows, setScopeRows] = useState(() => buildScopeRows(params.scope));
         const propsErrors = useMemo(() => validatePropsRows(propsRows), [propsRows]);
@@ -233,7 +257,9 @@ const LiveComponentEditorCore = createWithRemoteLoader({
               return;
             }
             const nextProps = normalizePropsRows(rows);
-            setParams(currentParams => (isEqual(currentParams.props, nextProps) ? currentParams : Object.assign({}, currentParams, { props: nextProps })));
+            setParams(currentParams =>
+              isEqual(currentParams.props, nextProps) ? currentParams : Object.assign({}, currentParams, { props: nextProps })
+            );
           }, 300);
         }
 
@@ -243,7 +269,9 @@ const LiveComponentEditorCore = createWithRemoteLoader({
               return;
             }
             const nextScope = normalizeScopeRows(rows);
-            setParams(currentParams => (isEqual(currentParams.scope, nextScope) ? currentParams : Object.assign({}, currentParams, { scope: nextScope })));
+            setParams(currentParams =>
+              isEqual(currentParams.scope, nextScope) ? currentParams : Object.assign({}, currentParams, { scope: nextScope })
+            );
           }, 300);
         }
 
@@ -280,16 +308,18 @@ const LiveComponentEditorCore = createWithRemoteLoader({
         const editorRootRef = useRef(null);
         const [narrowEditor, setNarrowEditor] = useState(false);
         useEffect(() => {
-          const tabsEl = editorRootRef.current?.querySelector(`.${CSS.escape(style['editor-tabs'])}`);
-          if (!tabsEl) {
+          // 量编辑区容器而非标签页：打开 .live 包后标签页会卸载
+          const root = editorRootRef.current;
+          const mainEl = root?.querySelector(`.${CSS.escape(style['sites-main'])}`) || root;
+          if (!mainEl) {
             return;
           }
           const observer = new ResizeObserver(([entry]) => {
             setNarrowEditor(entry.contentRect.width < COMPACT_TOOLBAR_WIDTH);
           });
-          observer.observe(tabsEl);
+          observer.observe(mainEl);
           return () => observer.disconnect();
-        }, [isMobile]);
+        }, [isMobile, enableSites]);
         const compactToolbar = isMobile || narrowEditor;
         // 移动端工具栏不换行：toolbarExtra 放不下时收进「更多」按钮
         const toolbarRef = useRef(null);
@@ -334,12 +364,9 @@ const LiveComponentEditorCore = createWithRemoteLoader({
         const [activeSiteHost, setActiveSiteHost] = useState(null);
         const [selectedSource, setSelectedSource] = useState(null);
         const [limitToSelection, setLimitToSelection] = useState(false);
-        const resolvedUserSitesKey =
-          String(userSitesStorageKey || '').trim() || DEFAULT_USER_SITES_STORAGE_KEY;
+        const resolvedUserSitesKey = String(userSitesStorageKey || '').trim() || DEFAULT_USER_SITES_STORAGE_KEY;
         // 合并后的站点列表（props.sites 在前 + 用户本地添加的站点），由 SiteFilePanel 维护并回调
-        const [mergedSites, setMergedSites] = useState(() =>
-          Array.isArray(sites) ? mergeSites(sites, readUserSites(resolvedUserSitesKey)) : []
-        );
+        const [mergedSites, setMergedSites] = useState(() => (Array.isArray(sites) ? mergeSites(sites, readUserSites(resolvedUserSitesKey)) : []));
         const sitesPanelWidth = Number(width) > 0 ? Number(width) : 260;
         const aiPanelWidth = Number(aiWidth) > 0 ? Number(aiWidth) : 360;
 
@@ -365,11 +392,30 @@ const LiveComponentEditorCore = createWithRemoteLoader({
         });
         const defaultValueRef = useRef(defaultValue);
         const outputContent = useMemo(() => {
+          if (livePackage) {
+            return packageStorage;
+          }
           if (!String(params.content || '').trim()) {
             return '';
           }
           return encode(JSON.stringify(params));
-        }, [params]);
+        }, [livePackage, packageStorage, params]);
+
+        useEffect(() => {
+          let cancelled = false;
+          if (!livePackage) {
+            setPackageStorage('');
+            return undefined;
+          }
+          encodeLiveStorage(livePackage).then(value => {
+            if (!cancelled) {
+              setPackageStorage(value);
+            }
+          });
+          return () => {
+            cancelled = true;
+          };
+        }, [livePackage]);
 
         const [activeKey, setActiveKey] = useState('content');
 
@@ -380,10 +426,17 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           () => ({
             getValue: () => outputContent,
             setValue: value => {
-              const newParams = mergeParams(value);
-              setParams(newParams);
-              resetParamRows(newParams);
-              codeEditorRef.current?.setValue(newParams.content || '');
+              parseLivePackage(value).then(parsed => {
+                if (parsed) {
+                  setLivePackage(parsed);
+                  return;
+                }
+                setLivePackage(null);
+                const newParams = mergeParams(value);
+                setParams(newParams);
+                resetParamRows(newParams);
+                codeEditorRef.current?.setValue(newParams.content || '');
+              });
             }
           }),
           [outputContent, resetParamRows]
@@ -393,22 +446,32 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           if (!String(defaultValue || '').trim()) {
             return;
           }
-          const merged = mergeParams(defaultValue);
-          setParams(merged);
-          resetParamRows(merged);
-          codeEditorRef.current?.setValue(merged.content || '');
+          parseLivePackage(defaultValue).then(parsed => {
+            if (parsed) {
+              setLivePackage(parsed);
+              return;
+            }
+            setLivePackage(null);
+            const merged = mergeParams(defaultValue);
+            setParams(merged);
+            resetParamRows(merged);
+            codeEditorRef.current?.setValue(merged.content || '');
+          });
         }, [defaultValue, resetParamRows]);
         useEffect(() => {
+          if (livePackage && !packageStorage) {
+            return;
+          }
           if (defaultValueRef.current !== outputContent) {
             defaultValueRef.current = outputContent;
             handleChange && handleChange(outputContent);
           }
-        }, [outputContent, handleChange]);
+        }, [outputContent, handleChange, livePackage, packageStorage]);
         const [mod, setMod] = useState(defaultMod);
 
         const { content, props, scope } = Object.assign({}, { content: '', props: {}, scope: {} }, params);
         const handleInsertReference = useRefCallback(async text => {
-          const editor = mod !== 'preview' && codeEditorRef.current?.getEditor?.();
+          const editor = !readOnly && mod !== 'preview' && codeEditorRef.current?.getEditor?.();
           if (editor) {
             editor.executeEdits('insert-reference', [{ range: editor.getSelection(), text, forceMoveMarkers: true }]);
             editor.focus();
@@ -459,6 +522,9 @@ const LiveComponentEditorCore = createWithRemoteLoader({
         });
 
         const handleImportFromClipboard = useRefCallback(async () => {
+          if (readOnly) {
+            return;
+          }
           if (!navigator.clipboard?.readText) {
             message.error(formatMessage({ id: 'MsgClipboardUnsupported' }));
             return;
@@ -466,6 +532,16 @@ const LiveComponentEditorCore = createWithRemoteLoader({
 
           try {
             const text = await navigator.clipboard.readText();
+            const parsedPackage = await parseLivePackage(text);
+            if (parsedPackage) {
+              if (!livePackage) {
+                setCurrentFile(null);
+              }
+              setLivePackage(parsedPackage);
+              message.success(formatMessage({ id: 'MsgImportSuccess' }));
+              return;
+            }
+
             const parsed = decodeLiveComponentValue(text);
 
             if (!parsed) {
@@ -473,6 +549,10 @@ const LiveComponentEditorCore = createWithRemoteLoader({
               return;
             }
 
+            if (livePackage) {
+              setCurrentFile(null);
+            }
+            setLivePackage(null);
             applyParams(parsed);
             message.success(formatMessage({ id: 'MsgImportSuccess' }));
           } catch (error) {
@@ -481,12 +561,61 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           }
         });
 
-        const handleOpenFile = useRefCallback(({ siteHost, id, name, permission, content: fileContent }) => {
-          const parsed = decodeLiveComponentConfig(fileContent);
-          if (parsed) {
-            applyParams(parsed);
+        const handleCreateLivePackage = useRefCallback(() => {
+          if (readOnly) {
+            return;
+          }
+          setLivePackage(createEmptyPackage(envLibsRef.current));
+          // 与原文件脱钩，避免把包内容保存进单文件
+          setCurrentFile(null);
+          message.success(formatMessage({ id: 'MsgLivePackageCreated' }));
+        });
+
+        const handleOpenLiveFile = useRefCallback(async event => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (readOnly || !file) {
+            return;
+          }
+          try {
+            const parsed = await parseLivePackage(file);
+            if (!parsed) {
+              message.error(formatMessage({ id: 'MsgInvalidLivePackage' }));
+              return;
+            }
+            setLivePackage(parsed);
+            setCurrentFile(null);
+            message.success(formatMessage({ id: 'MsgLivePackageOpened' }));
+          } catch (error) {
+            console.error(error);
+            message.error(error.message || formatMessage({ id: 'MsgInvalidLivePackage' }));
+          }
+        });
+
+        const handleDownloadLivePackage = useRefCallback(() => {
+          try {
+            const pkg = livePackage || injectPackageInfo(packageFromLegacyConfig(params, libs), packageInfo);
+            downloadLivePackage(pkg);
+            message.success(formatMessage({ id: 'MsgLivePackageDownloaded' }));
+          } catch (error) {
+            console.error(error);
+            message.error(formatMessage({ id: 'MsgLivePackageDownloadFail' }));
+          }
+        });
+
+        const handleOpenFile = useRefCallback(async ({ siteHost, id, name, permission, content: fileContent }) => {
+          // 空的 .live 文件按空白包打开
+          const parsedPackage = !fileContent && /\.live$/i.test(name) ? createEmptyPackage(envLibsRef.current) : await parseLivePackage(fileContent);
+          if (parsedPackage) {
+            setLivePackage(parsedPackage);
           } else {
-            applyParams({ content: String(fileContent || ''), props: {}, scope: {} });
+            setLivePackage(null);
+            const parsed = decodeLiveComponentConfig(fileContent);
+            if (parsed) {
+              applyParams(parsed);
+            } else {
+              applyParams({ content: String(fileContent || ''), props: {}, scope: {} });
+            }
           }
           setCurrentFile({ siteHost, id, name, permission });
           setSelectedSource(null);
@@ -494,6 +623,9 @@ const LiveComponentEditorCore = createWithRemoteLoader({
         });
 
         const handleSave = useRefCallback(async () => {
+          if (readOnly) {
+            return;
+          }
           if (!currentFile) {
             message.warning(formatMessage({ id: 'MsgNoCurrentFile' }));
             return;
@@ -508,6 +640,7 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           }
           try {
             const api = createSiteApi(currentFile.siteHost);
+            await editorHistory.flush();
             await api.save({ id: currentFile.id, content: outputContent });
             message.success(formatMessage({ id: 'MsgSaveSuccess' }));
             setTreeRefreshToken(token => token + 1);
@@ -517,10 +650,28 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           }
         });
 
-        const handleSaveAs = useRefCallback(async ({ host, parentId, name }) => {
+        const fileExtension = livePackage ? '.live' : '.jsx';
+
+        const siteFileTypes = useMemo(
+          () => [
+            { key: 'single', label: formatMessage({ id: 'FileTypeSingle' }), extension: '.jsx' },
+            {
+              key: 'package',
+              label: formatMessage({ id: 'FileTypePackage' }),
+              extension: '.live',
+              getContent: () => encodeLiveStorage(injectPackageInfo(createEmptyPackage(envLibsRef.current), packageInfo))
+            }
+          ],
+          [formatMessage, packageInfo]
+        );
+
+        const handleSaveAs = useRefCallback(async ({ host, parentId, name: inputName }) => {
+          const name = `${inputName.replace(/\.(live|jsx)$/i, '')}${fileExtension}`;
           try {
             const api = createSiteApi(host);
+            await editorHistory.flush();
             const file = await api.create({ parentId, name, content: outputContent || '' });
+            editorHistory.markSavedAs();
             setCurrentFile({
               siteHost: host,
               id: file.id,
@@ -541,10 +692,79 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           } catch (error) {
             console.error(error);
             message.error(
-              error.message === 'DUPLICATE_NAME'
-                ? formatMessage({ id: 'MsgDuplicateName' })
-                : error.message || formatMessage({ id: 'MsgSaveFail' })
+              error.message === 'DUPLICATE_NAME' ? formatMessage({ id: 'MsgDuplicateName' }) : error.message || formatMessage({ id: 'MsgSaveFail' })
             );
+          }
+        });
+
+        const applyHistoryContent = useRefCallback(async value => {
+          if (readOnly) {
+            return;
+          }
+          const parsedPackage = await parseLivePackage(value);
+          if (parsedPackage) {
+            setLivePackage(parsedPackage);
+            return;
+          }
+          setLivePackage(null);
+          const parsed = decodeLiveComponentConfig(value);
+          applyParams(parsed || { content: String(value || ''), props: {}, scope: {} });
+        });
+
+        const historyWarnedRef = useRef(false);
+        const editorHistory = useEditorHistory({
+          history,
+          currentFile,
+          outputContent,
+          applyContent: applyHistoryContent,
+          formatMessage,
+          onPersistFail: () => {
+            if (!historyWarnedRef.current) {
+              historyWarnedRef.current = true;
+              message.warning(formatMessage({ id: 'HistorySaveFail' }));
+            }
+          }
+        });
+
+        // 历史面板从工具栏下方展开，保留撤销、重做等按钮可用
+        const [historyTop, setHistoryTop] = useState(0);
+        const historyOpen = editorHistory.open && !readOnly;
+        useEffect(() => {
+          if (readOnly) {
+            editorHistory.setOpen(false);
+          }
+        }, [readOnly, editorHistory.setOpen]);
+        const isPackage = !!livePackage;
+        useLayoutEffect(() => {
+          if (historyOpen && toolbarRef.current && editorRootRef.current) {
+            const rootTop = editorRootRef.current.getBoundingClientRect().top;
+            setHistoryTop(Math.max(toolbarRef.current.getBoundingClientRect().bottom - rootTop + 8, 0));
+          }
+        }, [historyOpen, isPackage, compactToolbar]);
+
+        const handleHistoryKeyDown = useRefCallback(event => {
+          if (readOnly || !editorHistory.enabled || !(event.metaKey || event.ctrlKey)) {
+            return;
+          }
+          // 普通输入框保留自己的撤销，只接管代码编辑器和其他区域
+          if (event.target.closest?.('input, textarea, [contenteditable="true"]') && !event.target.closest('.monaco-editor, .cm-editor')) {
+            return;
+          }
+          const key = String(event.key || '').toLowerCase();
+          if (key === 'z' && event.shiftKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            editorHistory.redo();
+            return;
+          }
+          if (key === 'z' || key === 'y') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (key === 'y' || event.shiftKey) {
+              editorHistory.redo();
+            } else {
+              editorHistory.undo();
+            }
           }
         });
 
@@ -819,12 +1039,8 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           };
         }, [handlePreviewMouseMove]);
 
-        const canSaveCurrent = !!(currentFile && currentFile.permission === 'rw');
-        const canCopyContentUrl = !!(
-          currentFile?.id &&
-          currentFile?.siteHost &&
-          !isLocalStorageHost(currentFile.siteHost)
-        );
+        const canSaveCurrent = !readOnly && !!(currentFile && currentFile.permission === 'rw');
+        const canCopyContentUrl = !!(currentFile?.id && currentFile?.siteHost && !isLocalStorageHost(currentFile.siteHost));
 
         const selection = useMemo(() => {
           if (!selectedSource?.line) {
@@ -867,6 +1083,9 @@ const LiveComponentEditorCore = createWithRemoteLoader({
         }, [aiSiteHost]);
 
         const handleAiApplyGenerate = useRefCallback(({ content: nextCode, suggestedScope, suggestedProps } = {}) => {
+          if (readOnly) {
+            return;
+          }
           const next = Object.assign({}, params);
           let contentChanged = false;
           if (typeof nextCode === 'string' && nextCode.trim()) {
@@ -895,12 +1114,11 @@ const LiveComponentEditorCore = createWithRemoteLoader({
               if (nextProps[key]) {
                 return;
               }
-              const item =
-                mergedPropsSuggest[key] && typeof mergedPropsSuggest[key] === 'object' ? mergedPropsSuggest[key] : {};
+              const item = mergedPropsSuggest[key] && typeof mergedPropsSuggest[key] === 'object' ? mergedPropsSuggest[key] : {};
               const type = item.type || 'string';
               nextProps[key] = {
                 type,
-                defaultValue: type === 'function' ? '()=>null' : item.defaultValue ?? ''
+                defaultValue: type === 'function' ? '()=>null' : (item.defaultValue ?? '')
               };
             });
             next.props = nextProps;
@@ -931,26 +1149,30 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           ));
 
         const selectionUnionRect = useMemo(() => unionRects(cursorRects), [cursorRects]);
-        const canSelectParent = !!(
-          selectionUnionRect &&
-          findParentLiveSourceElement(cursorElementsRef.current?.[0], previewRootRef.current)
-        );
+        const canSelectParent = !!(selectionUnionRect && findParentLiveSourceElement(cursorElementsRef.current?.[0], previewRootRef.current));
 
         const editor = (
-          <div className={style['code-editor']}>
+          <div className={readOnly ? workspaceStyle['readonly'] : style['code-editor']}>
             <CodeEditor
               ref={codeEditorRef}
               height="100%"
               defaultValue={content}
               defaultLanguage="javascript"
               onMount={handleCodeEditorMount}
+              options={readOnly ? { readOnly: true, domReadOnly: true } : undefined}
               onChange={value => {
-                if (skipEditorChangeRef.current) {
+                if (readOnly || skipEditorChangeRef.current) {
                   return;
                 }
                 updateContentDebouncedRef.current(value, setParams);
               }}
             />
+            {readOnly ? (
+              <span className={workspaceStyle['readonly-badge']}>
+                <LockOutlined />
+                {formatMessage({ id: 'LiveFileReadonly' })}
+              </span>
+            ) : null}
           </div>
         );
 
@@ -960,27 +1182,26 @@ const LiveComponentEditorCore = createWithRemoteLoader({
             className={style['preview-panel']}
             style={{ height: '100%' }}
             onMouseMove={sourceLocateActive ? handlePreviewMouseMove : undefined}
-            onMouseLeave={sourceLocateActive ? handlePreviewMouseLeave : undefined}>
+            onMouseLeave={sourceLocateActive ? handlePreviewMouseLeave : undefined}
+          >
             <div className={style['preview']}>
               <SimpleBar
                 style={{
                   maxHeight: '100%',
                   height: '100%'
-                }}>
+                }}
+              >
                 <div
                   ref={previewRootRef}
                   className={style['preview-inner']}
-                  onDoubleClick={sourceLocateActive ? handlePreviewDoubleClick : undefined}>
+                  onDoubleClick={sourceLocateActive ? handlePreviewDoubleClick : undefined}
+                >
                   {!content ? (
                     <Empty description={formatMessage({ id: 'EmptyContent' })} />
                   ) : (
                     <SafeRender>
                       <Form>
-                        <LiveComponentView
-                          content={outputContent}
-                          libs={libs}
-                          enableSourceLocate={enableSourceLocate}
-                        />
+                        <LiveComponentView content={outputContent} libs={libs} enableSourceLocate={enableSourceLocate} />
                       </Form>
                     </SafeRender>
                   )}
@@ -1000,20 +1221,23 @@ const LiveComponentEditorCore = createWithRemoteLoader({
                       left: selectionUnionRect.left,
                       width: Math.max(selectionUnionRect.width, 2),
                       height: Math.max(selectionUnionRect.height, 2)
-                    }}>
+                    }}
+                  >
                     <div className={style['preview-locate-actions']}>
                       <Space.Compact size="small">
-                        <Tooltip title={formatMessage({ id: 'SelectParent' })}>
-                          <Button
-                            type="primary"
-                            size="small"
-                            icon={<ArrowUpOutlined />}
-                            disabled={!canSelectParent}
-                            aria-label={formatMessage({ id: 'SelectParent' })}
-                            onClick={handleSelectParent}
-                          />
+                        <Tooltip title={formatMessage({ id: 'SelectParent' })} getPopupContainer={getPopupContainer}>
+                          <span>
+                            <Button
+                              type="primary"
+                              size="small"
+                              icon={<ArrowUpOutlined />}
+                              disabled={!canSelectParent}
+                              aria-label={formatMessage({ id: 'SelectParent' })}
+                              onClick={handleSelectParent}
+                            />
+                          </span>
                         </Tooltip>
-                        <Tooltip title={formatMessage({ id: 'SelectInEditor' })}>
+                        <Tooltip title={formatMessage({ id: 'SelectInEditor' })} getPopupContainer={getPopupContainer}>
                           <Button
                             type="primary"
                             size="small"
@@ -1031,62 +1255,112 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           </div>
         );
 
+        const renderToolButton = (id, icon, onClick, disabled, active) => (
+          <Tooltip title={formatMessage({ id })} getPopupContainer={getPopupContainer}>
+            <span>
+              <Button
+                type="text"
+                className={active ? style['toolbar-active'] : undefined}
+                icon={icon}
+                aria-label={formatMessage({ id })}
+                aria-pressed={active}
+                disabled={disabled}
+                onClick={onClick}
+              />
+            </span>
+          </Tooltip>
+        );
+
         const toolbar = (
           <div ref={toolbarRef} className={style['toolbar-extra']}>
             <Space size={compactToolbar ? 4 : 8} align="center">
               {enableSites && isMobile ? (
-                <Button
-                  icon={<MenuUnfoldOutlined />}
-                  title={formatMessage({ id: 'SitesExpand' })}
-                  aria-label={formatMessage({ id: 'SitesExpand' })}
-                  onClick={() => setMobileSitesOpen(true)}
-                />
+                <Tooltip title={formatMessage({ id: 'SitesExpand' })} getPopupContainer={getPopupContainer}>
+                  <Button
+                    type="text"
+                    icon={<MenuUnfoldOutlined />}
+                    aria-label={formatMessage({ id: 'SitesExpand' })}
+                    onClick={() => setMobileSitesOpen(true)}
+                  />
+                </Tooltip>
               ) : null}
-              <Space.Compact>
-                <Tooltip title={formatMessage({ id: 'Copy' })}>
-                  <Button icon={<CopyOutlined />} onClick={handleCopy} />
-                </Tooltip>
-                <Tooltip title={formatMessage({ id: 'ImportFromClipboard' })}>
-                  <Button icon={<SnippetsOutlined />} onClick={handleImportFromClipboard} />
-                </Tooltip>
-              </Space.Compact>
               {enableSites && (
-                <Space.Compact>
-                  <Tooltip title={formatMessage({ id: 'Save' })}>
-                    <Button icon={<SaveOutlined />} disabled={!canSaveCurrent} onClick={handleSave} />
-                  </Tooltip>
-                  <Tooltip title={formatMessage({ id: 'SaveAs' })}>
-                    <Button
-                      icon={<FormOutlined />}
-                      disabled={!mergedSites.length}
-                      onClick={() => setSaveAsOpen(true)}
-                    />
-                  </Tooltip>
-                  <Tooltip title={formatMessage({ id: 'CopyContentUrl' })}>
-                    <Button
-                      icon={<LinkOutlined />}
-                      disabled={!canCopyContentUrl}
-                      onClick={handleCopyContentUrl}
-                    />
-                  </Tooltip>
-                </Space.Compact>
+                <div className={style['toolbar-group']}>
+                  {renderToolButton('Save', <SaveOutlined />, handleSave, !canSaveCurrent)}
+                  {renderToolButton('SaveAs', <FormOutlined />, () => setSaveAsOpen(true), readOnly || !mergedSites.length)}
+                  {renderToolButton('CopyContentUrl', <LinkOutlined />, handleCopyContentUrl, !canCopyContentUrl)}
+                </div>
               )}
+              {enableSites && <span className={style['toolbar-divider']} />}
+              {editorHistory.enabled && !readOnly ? (
+                <div className={style['toolbar-group']}>
+                  {renderToolButton('Undo', <UndoOutlined />, editorHistory.undo, !editorHistory.canUndo)}
+                  {renderToolButton('Redo', <RedoOutlined />, editorHistory.redo, !editorHistory.canRedo)}
+                  {renderToolButton('History', <HistoryOutlined />, () => editorHistory.setOpen(!editorHistory.open), false, editorHistory.open)}
+                </div>
+              ) : null}
+              {editorHistory.enabled && !readOnly ? <span className={style['toolbar-divider']} /> : null}
+              <div className={style['toolbar-group']}>
+                {renderToolButton('Copy', <CopyOutlined />, handleCopy)}
+                {renderToolButton('ImportFromClipboard', <ImportOutlined />, handleImportFromClipboard, readOnly)}
+              </div>
+              <span className={style['toolbar-divider']} />
+              <Dropdown
+                trigger={['click']}
+                getPopupContainer={getPopupContainer}
+                menu={{
+                  items: [
+                    {
+                      key: 'new',
+                      icon: <FileAddOutlined />,
+                      label: formatMessage({ id: 'NewLivePackage' }),
+                      disabled: readOnly,
+                      onClick: handleCreateLivePackage
+                    },
+                    {
+                      key: 'open',
+                      icon: <FolderOpenOutlined />,
+                      label: formatMessage({ id: 'OpenLivePackage' }),
+                      disabled: readOnly,
+                      onClick: () => liveFileInputRef.current?.click()
+                    },
+                    {
+                      key: 'download',
+                      icon: <DownloadOutlined />,
+                      label: formatMessage({ id: 'DownloadLivePackage' }),
+                      onClick: handleDownloadLivePackage
+                    }
+                  ]
+                }}
+              >
+                <span>
+                  <Tooltip title={formatMessage({ id: 'LivePackageMenu' })} getPopupContainer={getPopupContainer}>
+                    <Button type="text" className={style['toolbar-live']} aria-label={formatMessage({ id: 'LivePackageMenu' })}>
+                      .live
+                      <DownOutlined />
+                    </Button>
+                  </Tooltip>
+                </span>
+              </Dropdown>
               {hasToolbarExtra && compactToolbar && extraCollapsed ? (
                 <Popover
                   trigger="click"
                   placement="bottomRight"
                   getPopupContainer={getPopupContainer}
-                  content={<Space size={8}>{toolbarExtra}</Space>}>
-                  <Button ref={extraMoreRef} icon={<EllipsisOutlined />} />
+                  content={<Space size={8}>{toolbarExtra}</Space>}
+                >
+                  <span ref={extraMoreRef} className={style['toolbar-extra-slot']}>
+                    <Tooltip title={formatMessage({ id: 'ToolbarMore' })} getPopupContainer={getPopupContainer}>
+                      <Button type="text" icon={<EllipsisOutlined />} aria-label={formatMessage({ id: 'ToolbarMore' })} />
+                    </Tooltip>
+                  </span>
                 </Popover>
-              ) : hasToolbarExtra && compactToolbar ? (
+              ) : hasToolbarExtra ? (
                 <span ref={extraSlotRef} className={style['toolbar-extra-slot']}>
                   {toolbarExtra}
                 </span>
-              ) : (
-                toolbarExtra
-              )}
-              {activeKey === 'content' && (
+              ) : null}
+              {(livePackage || activeKey === 'content') && (
                 <Segmented
                   className={style['view-mode-segmented']}
                   value={mod}
@@ -1096,7 +1370,7 @@ const LiveComponentEditorCore = createWithRemoteLoader({
                       label: compactToolbar ? null : formatMessage({ id: 'ModeEditor' }),
                       title: formatMessage({ id: 'ModeEditor' }),
                       value: 'editor',
-                      icon: <MenuOutlined />
+                      icon: <CodeOutlined />
                     },
                     {
                       label: compactToolbar ? null : formatMessage({ id: 'ModeMix' }),
@@ -1114,15 +1388,24 @@ const LiveComponentEditorCore = createWithRemoteLoader({
                 />
               )}
               {showAiPanel && (isMobile || aiCollapsed) ? (
-                <Button
-                  className={style['ai-toolbar-toggle']}
-                  icon={<AiIcon />}
-                  title={formatMessage({ id: 'AiExpand' })}
-                  aria-label={formatMessage({ id: 'AiExpand' })}
-                  onClick={() => (isMobile ? setMobileAiOpen(true) : setAiCollapsed(false))}
-                />
+                <Tooltip title={formatMessage({ id: 'AiExpand' })} getPopupContainer={getPopupContainer}>
+                  <Button
+                    type="text"
+                    className={style['ai-toolbar-toggle']}
+                    icon={<AiIcon />}
+                    aria-label={formatMessage({ id: 'AiExpand' })}
+                    onClick={() => (isMobile ? setMobileAiOpen(true) : setAiCollapsed(false))}
+                  />
+                </Tooltip>
               ) : null}
             </Space>
+            <input
+              ref={liveFileInputRef}
+              type="file"
+              accept=".live,application/zip,application/vnd.kne.live+zip"
+              style={{ display: 'none' }}
+              onChange={handleOpenLiveFile}
+            />
           </div>
         );
 
@@ -1149,7 +1432,7 @@ const LiveComponentEditorCore = createWithRemoteLoader({
               {
                 key: 'props',
                 label: formatMessage({ id: 'TabProps' }),
-                children: <PropsEditor rows={propsRows} errors={propsErrors} onChange={handlePropsRowsChange} />
+                children: <PropsEditor rows={propsRows} errors={propsErrors} readOnly={readOnly} onChange={handlePropsRowsChange} />
               },
               {
                 key: 'scope',
@@ -1159,6 +1442,7 @@ const LiveComponentEditorCore = createWithRemoteLoader({
                     rows={scopeRows}
                     errors={scopeErrors}
                     builtins={['Antd', ...Object.keys(libs || {})]}
+                    readOnly={readOnly}
                     onChange={handleScopeRowsChange}
                   />
                 )
@@ -1167,57 +1451,25 @@ const LiveComponentEditorCore = createWithRemoteLoader({
                 key: 'content',
                 label: formatMessage({ id: 'TabContent' }),
                 children: (
-                  <Flex vertical gap={12} className={style['content-body']}>
-                    <Collapse
-                      size="small"
-                      items={[
+                  <Flex vertical gap={12} className={classnames(style['content-body'], workspaceStyle['workspace'])}>
+                    <ReferencePanel
+                      copyOnly={readOnly || mod === 'preview'}
+                      onInsert={handleInsertReference}
+                      groups={[
                         {
-                          key: 'refer',
-                          label: formatMessage({ id: 'RefLabel' }),
-                          children: (
-                            <div className={style['ref-list']}>
-                              {[
-                                {
-                                  key: 'props',
-                                  title: formatMessage({ id: 'RefAvailableProps' }),
-                                  tokens: Object.keys(props || {}).map(str => ({ label: `props.${str}`, text: `props.${str}` }))
-                                },
-                                {
-                                  key: 'scope',
-                                  title: formatMessage({ id: 'RefAvailableComponents' }),
-                                  tokens: [
-                                    { label: 'Antd', text: 'Antd' },
-                                    ...Object.keys(scope || {}).map(str => ({ label: str, text: `<${str} />` }))
-                                  ]
-                                },
-                                {
-                                  key: 'lib',
-                                  title: formatMessage({ id: 'RefAvailableLibs' }),
-                                  tokens: Object.keys(libs || {}).map(str => ({ label: str, text: str }))
-                                }
-                              ].map(group => (
-                                <div key={group.key} className={style['ref-row']}>
-                                  <div className={style['ref-label']}>{group.title}</div>
-                                  <div className={style['ref-tokens']}>
-                                    {group.tokens.length ? (
-                                      group.tokens.map(token => (
-                                        <Tooltip key={token.label} title={formatMessage({ id: mod === 'preview' ? 'RefClickCopy' : 'RefClickInsert' })}>
-                                          <button
-                                            type="button"
-                                            className={classnames(style['ref-token'], style['ref-token-action'])}
-                                            onClick={() => handleInsertReference(token.text)}>
-                                            {token.label}
-                                          </button>
-                                        </Tooltip>
-                                      ))
-                                    ) : (
-                                      <span className={style['ref-empty']}>{formatMessage({ id: 'RefEmpty' })}</span>
-                                    )}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )
+                          key: 'props',
+                          title: formatMessage({ id: 'RefAvailableProps' }),
+                          tokens: Object.keys(props || {}).map(str => ({ label: `props.${str}`, text: `props.${str}` }))
+                        },
+                        {
+                          key: 'scope',
+                          title: formatMessage({ id: 'RefAvailableComponents' }),
+                          tokens: [{ label: 'Antd', text: 'Antd' }, ...Object.keys(scope || {}).map(str => ({ label: str, text: `<${str} />` }))]
+                        },
+                        {
+                          key: 'lib',
+                          title: formatMessage({ id: 'RefAvailableLibs' }),
+                          tokens: Object.keys(libs || {}).map(str => ({ label: str, text: str }))
                         }
                       ]}
                     />
@@ -1225,8 +1477,8 @@ const LiveComponentEditorCore = createWithRemoteLoader({
                       {mod === 'editor' && editor}
                       {mod === 'mix' && (
                         <Splitter layout={isMobile ? 'vertical' : 'horizontal'} style={{ height: '100%' }}>
-                          <Splitter.Panel>{editor}</Splitter.Panel>
-                          <Splitter.Panel>{preview}</Splitter.Panel>
+                          <Splitter.Panel className={workspaceStyle['pane-start']}>{editor}</Splitter.Panel>
+                          <Splitter.Panel className={workspaceStyle['pane-end']}>{preview}</Splitter.Panel>
                         </Splitter>
                       )}
                       {mod === 'preview' && preview}
@@ -1238,14 +1490,12 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           />
         );
 
-        const editorRootClassName = classnames(
-          style['live-component-editor'],
-          enableSites && style['editor-with-sites']
-        );
+        const editorRootClassName = classnames(style['live-component-editor'], enableSites && style['editor-with-sites']);
 
         const renderSitePanel = ({ onOpenFile, onCollapse }) => (
           <SiteFilePanel
             sites={sites}
+            fileTypes={siteFileTypes}
             onSitesChange={handleSitesChange}
             siteActionsOpen={siteActionsOpen}
             userSitesStorageKey={resolvedUserSitesKey}
@@ -1256,6 +1506,7 @@ const LiveComponentEditorCore = createWithRemoteLoader({
             onActiveHostChange={setActiveSiteHost}
             refreshToken={treeRefreshToken}
             onCollapse={onCollapse}
+            readOnly={readOnly}
           />
         );
 
@@ -1265,7 +1516,7 @@ const LiveComponentEditorCore = createWithRemoteLoader({
             content={content}
             scope={scope}
             props={props}
-            libs={Object.assign({}, getLibs(), libs)}
+            libs={envLibsRef.current}
             selection={selection}
             limitToSelection={limitToSelection}
             onLimitToSelectionChange={setLimitToSelection}
@@ -1275,12 +1526,30 @@ const LiveComponentEditorCore = createWithRemoteLoader({
           />
         );
 
+        const packageWorkspace = (
+          <Flex vertical className={`${style['content-body']} ${style['package-body']}`} style={{ height: '100%', minHeight: 0 }}>
+            <div className={style['toolbar-row']}>{toolbar}</div>
+            <div style={{ flex: 1, minHeight: 0 }}>
+              <LivePackageWorkspace
+                pkg={livePackage}
+                packageInfo={packageInfo}
+                mod={mod}
+                onModChange={setMod}
+                libs={envLibsRef.current}
+                enableSourceLocate={enableSourceLocate}
+                readOnly={readOnly}
+                onChange={setLivePackage}
+              />
+            </div>
+          </Flex>
+        );
+
         return (
           <>
-            <div ref={editorRootRef} className={editorRootClassName}>
+            <div ref={editorRootRef} className={editorRootClassName} onKeyDownCapture={handleHistoryKeyDown}>
               {enableSites && isMobile ? (
                 <>
-                  <div className={style['sites-main']}>{editorTabs}</div>
+                  <div className={style['sites-main']}>{livePackage ? packageWorkspace : editorTabs}</div>
                   <Drawer
                     placement="left"
                     forceRender
@@ -1288,7 +1557,8 @@ const LiveComponentEditorCore = createWithRemoteLoader({
                     footer={null}
                     bodyScroll={false}
                     open={mobileSitesOpen}
-                    onClose={() => setMobileSitesOpen(false)}>
+                    onClose={() => setMobileSitesOpen(false)}
+                  >
                     <div className={style['sites-aside-body']}>
                       {renderSitePanel({
                         onOpenFile: (...args) => {
@@ -1306,10 +1576,9 @@ const LiveComponentEditorCore = createWithRemoteLoader({
                       footer={null}
                       bodyScroll={false}
                       open={mobileAiOpen}
-                      onClose={() => setMobileAiOpen(false)}>
-                      <div className={style['ai-drawer-body']}>
-                        {renderAiPanel({ onCollapse: () => setMobileAiOpen(false) })}
-                      </div>
+                      onClose={() => setMobileAiOpen(false)}
+                    >
+                      <div className={style['ai-drawer-body']}>{renderAiPanel({ onCollapse: () => setMobileAiOpen(false) })}</div>
                     </Drawer>
                   ) : null}
                 </>
@@ -1317,37 +1586,56 @@ const LiveComponentEditorCore = createWithRemoteLoader({
                 <>
                   <aside
                     className={`${style['sites-aside']}${sitesCollapsed ? ` ${style['sites-aside-collapsed']}` : ''}`}
-                    style={sitesCollapsed ? undefined : { width: sitesPanelWidth }}>
+                    style={sitesCollapsed ? undefined : { width: sitesPanelWidth }}
+                  >
                     {!sitesCollapsed ? (
                       <div className={style['sites-aside-body']}>
                         {renderSitePanel({ onOpenFile: handleOpenFile, onCollapse: () => setSitesCollapsed(true) })}
                       </div>
                     ) : (
-                      <Button
-                        type="text"
-                        size="small"
-                        className={style['sites-toggle']}
-                        icon={<MenuUnfoldOutlined />}
-                        title={formatMessage({ id: 'SitesExpand' })}
-                        aria-label={formatMessage({ id: 'SitesExpand' })}
-                        onClick={() => setSitesCollapsed(false)}
-                      />
+                      <Tooltip title={formatMessage({ id: 'SitesExpand' })} getPopupContainer={getPopupContainer}>
+                        <Button
+                          type="text"
+                          size="small"
+                          className={style['sites-toggle']}
+                          icon={<MenuUnfoldOutlined />}
+                          aria-label={formatMessage({ id: 'SitesExpand' })}
+                          onClick={() => setSitesCollapsed(false)}
+                        />
+                      </Tooltip>
                     )}
                   </aside>
-                  <div className={style['sites-main']}>{editorTabs}</div>
+                  <div className={style['sites-main']}>{livePackage ? packageWorkspace : editorTabs}</div>
                   {showAiPanel && !aiCollapsed ? (
                     <aside className={style['ai-aside']} style={{ width: aiPanelWidth }}>
                       {renderAiPanel({ onCollapse: () => setAiCollapsed(true) })}
                     </aside>
                   ) : null}
                 </>
+              ) : livePackage ? (
+                packageWorkspace
               ) : (
                 editorTabs
               )}
+              {editorHistory.enabled && !readOnly ? (
+                <HistoryPanel
+                  open={editorHistory.open}
+                  top={historyTop}
+                  entries={editorHistory.entries}
+                  currentId={editorHistory.currentId}
+                  readOnly={readOnly}
+                  onRestore={editorHistory.restore}
+                  onRemove={editorHistory.remove}
+                  onClear={editorHistory.clear}
+                  onClose={() => editorHistory.setOpen(false)}
+                  getPopupContainer={getPopupContainer}
+                />
+              ) : null}
             </div>
             {enableSites && (
               <SaveAsModal
                 open={saveAsOpen}
+                defaultName={`untitled${fileExtension}`}
                 sites={mergedSites}
                 defaultHost={currentFile?.siteHost || mergedSites[0]?.host}
                 onCancel={() => setSaveAsOpen(false)}
@@ -1374,7 +1662,8 @@ const LiveComponentEditorCore = createWithRemoteLoader({
 const LiveComponentEditor = forwardRef(({ className, style: styleProp, height = 500, ...props }, ref) => (
   <div
     className={classnames(style['live-component-editor-host'], className)}
-    style={className ? styleProp : { height: `${Number(height) + 120}px`, ...styleProp }}>
+    style={className ? styleProp : { height: `${Number(height) + 120}px`, ...styleProp }}
+  >
     <App>
       <LiveComponentEditorCore ref={ref} height={height} {...props} />
     </App>

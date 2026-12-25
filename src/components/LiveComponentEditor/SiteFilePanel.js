@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Flex, Input, Modal, Segmented, Select, Space, Spin, Typography, Dropdown } from 'antd';
+import { App, Button, Flex, Input, Modal, Segmented, Select, Space, Spin, Tooltip, Typography, Dropdown } from 'antd';
 import {
   FolderAddOutlined,
   FileAddOutlined,
@@ -72,17 +72,11 @@ const SiteConnectionIcon = ({ status, formatMessage }) => {
   let icon = null;
   if (status === 'checking') {
     icon = (
-      <LoadingOutlined
-        className={`${style['site-conn-icon']} ${style['site-conn-checking']}`}
-        title={formatMessage({ id: 'SiteStatusChecking' })}
-      />
+      <LoadingOutlined className={`${style['site-conn-icon']} ${style['site-conn-checking']}`} title={formatMessage({ id: 'SiteStatusChecking' })} />
     );
   } else if (status === 'ok') {
     icon = (
-      <CheckCircleFilled
-        className={`${style['site-conn-icon']} ${style['site-conn-ok']}`}
-        title={formatMessage({ id: 'SiteStatusConnected' })}
-      />
+      <CheckCircleFilled className={`${style['site-conn-icon']} ${style['site-conn-ok']}`} title={formatMessage({ id: 'SiteStatusConnected' })} />
     );
   } else if (status === 'fail') {
     icon = (
@@ -109,10 +103,11 @@ const SiteFilePanel = ({
   onCurrentFileChange,
   onActiveHostChange,
   refreshToken = 0,
-  defaultFileName = 'untitled.live',
+  defaultFileName = 'untitled.jsx',
   // 新建文件时可选的类型：[{ key, label, icon, defaultName, extension, renderFields({ value, onChange }), getContent(value) }]
   fileTypes = null,
-  onCollapse
+  onCollapse,
+  readOnly = false
 }) => {
   const { formatMessage } = useIntl();
   const { message, modal } = App.useApp();
@@ -151,14 +146,11 @@ const SiteFilePanel = ({
     );
   });
 
-  const propSites = useMemo(
-    () => (Array.isArray(sites) ? sites.map(normalizeSite).filter(item => item.host) : []),
-    [sites]
-  );
+  const propSites = useMemo(() => (Array.isArray(sites) ? sites.map(normalizeSite).filter(item => item.host) : []), [sites]);
   const propHostSet = useMemo(() => new Set(propSites.map(item => item.host)), [propSites]);
   const innerSites = useMemo(() => mergeSites(propSites, userSites), [propSites, userSites]);
   const activeSite = innerSites.find(item => item.host === activeHost) || innerSites[0];
-  const canManageActiveSite = !!(activeSite && !propHostSet.has(activeSite.host));
+  const canManageActiveSite = !readOnly && !!(activeSite && !propHostSet.has(activeSite.host));
   const remoteHostsKey = useMemo(
     () =>
       innerSites
@@ -178,10 +170,7 @@ const SiteFilePanel = ({
   useEffect(() => {
     const nextUserSites = readUserSites(storageKey);
     setUserSites(nextUserSites);
-    const merged = mergeSites(
-      Array.isArray(sites) ? sites.map(normalizeSite).filter(item => item.host) : [],
-      nextUserSites
-    );
+    const merged = mergeSites(Array.isArray(sites) ? sites.map(normalizeSite).filter(item => item.host) : [], nextUserSites);
     const cachedHost = readEditorSelection(storageKey)?.activeHost;
     if (cachedHost && merged.some(item => item.host === cachedHost)) {
       setActiveHost(cachedHost);
@@ -346,7 +335,7 @@ const SiteFilePanel = ({
         if (cancelled) {
           return;
         }
-        const content = typeof file === 'string' ? file : file?.content ?? '';
+        const content = typeof file === 'string' ? file : (file?.content ?? '');
         onOpenFile?.({
           siteHost: activeHost,
           id: node.id,
@@ -398,7 +387,7 @@ const SiteFilePanel = ({
     }
     try {
       const file = await api.get(data.id);
-      const content = typeof file === 'string' ? file : file?.content ?? '';
+      const content = typeof file === 'string' ? file : (file?.content ?? '');
       onOpenFile?.({
         siteHost: activeHost,
         id: data.id,
@@ -452,7 +441,7 @@ const SiteFilePanel = ({
     let content = '';
     if (createFileType?.getContent) {
       try {
-        content = createFileType.getContent(createModal.extra || {});
+        content = await createFileType.getContent(createModal.extra || {});
       } catch (error) {
         message.error(error.message);
         return;
@@ -611,13 +600,13 @@ const SiteFilePanel = ({
       {
         label: formatMessage({ id: 'MenuNewFile' }),
         icon: <FileAddOutlined />,
-        disabled: data => data.permission === 'r' || !isDirectoryData(data),
+        disabled: data => readOnly || data.permission === 'r' || !isDirectoryData(data),
         onClick: data => openCreateModal('file', data)
       },
       {
         label: formatMessage({ id: 'MenuNewFolder' }),
         icon: <FolderAddOutlined />,
-        disabled: data => data.permission === 'r' || !isDirectoryData(data),
+        disabled: data => readOnly || data.permission === 'r' || !isDirectoryData(data),
         onClick: data => openCreateModal('directory', data)
       },
       {
@@ -639,24 +628,24 @@ const SiteFilePanel = ({
       {
         label: formatMessage({ id: 'MenuRename' }),
         icon: <EditOutlined />,
-        disabled: data => data.permission === 'r',
+        disabled: data => readOnly || data.permission === 'r',
         onClick: data => openRenameModal(data)
       },
       {
         label: formatMessage({ id: 'MenuMoveTo' }),
         icon: <DragOutlined />,
-        disabled: data => data.permission === 'r',
+        disabled: data => readOnly || data.permission === 'r',
         onClick: data => openMoveModal(data)
       },
       {
         label: formatMessage({ id: 'MenuRemove' }),
         icon: <DeleteOutlined />,
         danger: true,
-        disabled: data => data.permission === 'r',
+        disabled: data => readOnly || data.permission === 'r',
         onClick: (data, key) => handleRemove(data, key)
       }
     ],
-    [activeHost, formatMessage, handleRemove, openCreateModal, openMoveModal, openRenameModal]
+    [activeHost, formatMessage, handleRemove, openCreateModal, openMoveModal, openRenameModal, readOnly]
   );
 
   const openAddSiteModal = useCallback(() => {
@@ -809,9 +798,7 @@ const SiteFilePanel = ({
               })}
             />
             <span className={style['site-option-name']}>{site.name || site.host}</span>
-            {!isLocalStorageHost(site.host) ? (
-              <SiteConnectionIcon status={siteStatus[site.host]} formatMessage={formatMessage} />
-            ) : null}
+            {!isLocalStorageHost(site.host) ? <SiteConnectionIcon status={siteStatus[site.host]} formatMessage={formatMessage} /> : null}
           </Flex>
         )
       })),
@@ -826,30 +813,41 @@ const SiteFilePanel = ({
             {formatMessage({ id: 'SitesTitle' })}
           </Text>
           <Space size={4}>
-            <Button
-              type="text"
-              size="small"
-              icon={<FileAddOutlined />}
-              title={formatMessage({ id: 'MenuNewFile' })}
-              onClick={() => openCreateModal('file', null)}
-            />
-            <Button
-              type="text"
-              size="small"
-              icon={<FolderAddOutlined />}
-              title={formatMessage({ id: 'MenuNewFolder' })}
-              onClick={() => openCreateModal('directory', null)}
-            />
-            <Button type="text" size="small" icon={<ReloadOutlined />} onClick={refreshTree} />
+            {readOnly ? null : (
+              <>
+                <Tooltip title={formatMessage({ id: 'MenuNewFile' })}>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<FileAddOutlined />}
+                    aria-label={formatMessage({ id: 'MenuNewFile' })}
+                    onClick={() => openCreateModal('file', null)}
+                  />
+                </Tooltip>
+                <Tooltip title={formatMessage({ id: 'MenuNewFolder' })}>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<FolderAddOutlined />}
+                    aria-label={formatMessage({ id: 'MenuNewFolder' })}
+                    onClick={() => openCreateModal('directory', null)}
+                  />
+                </Tooltip>
+              </>
+            )}
+            <Tooltip title={formatMessage({ id: 'SitesRefresh' })}>
+              <Button type="text" size="small" icon={<ReloadOutlined />} aria-label={formatMessage({ id: 'SitesRefresh' })} onClick={refreshTree} />
+            </Tooltip>
             {onCollapse ? (
-              <Button
-                type="text"
-                size="small"
-                icon={<MenuFoldOutlined />}
-                title={formatMessage({ id: 'SitesCollapse' })}
-                aria-label={formatMessage({ id: 'SitesCollapse' })}
-                onClick={onCollapse}
-              />
+              <Tooltip title={formatMessage({ id: 'SitesCollapse' })}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<MenuFoldOutlined />}
+                  aria-label={formatMessage({ id: 'SitesCollapse' })}
+                  onClick={onCollapse}
+                />
+              </Tooltip>
             ) : null}
           </Space>
         </Flex>
@@ -862,17 +860,23 @@ const SiteFilePanel = ({
             placeholder={formatMessage({ id: 'SiteSelectPlaceholder' })}
             allowClear={false}
           />
-          {siteActionsOpen ? (
+          {siteActionsOpen && !readOnly ? (
             <>
-              <Button
-                type="text"
-                size="small"
-                icon={<PlusOutlined />}
-                title={formatMessage({ id: 'MenuAddSite' })}
-                onClick={openAddSiteModal}
-              />
+              <Tooltip title={formatMessage({ id: 'MenuAddSite' })}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<PlusOutlined />}
+                  aria-label={formatMessage({ id: 'MenuAddSite' })}
+                  onClick={openAddSiteModal}
+                />
+              </Tooltip>
               <Dropdown menu={siteActionMenu} trigger={['click']}>
-                <Button type="text" size="small" icon={<MoreOutlined />} title={formatMessage({ id: 'SiteActions' })} />
+                <span>
+                  <Tooltip title={formatMessage({ id: 'SiteActions' })}>
+                    <Button type="text" size="small" icon={<MoreOutlined />} aria-label={formatMessage({ id: 'SiteActions' })} />
+                  </Tooltip>
+                </span>
               </Dropdown>
             </>
           ) : null}
@@ -889,9 +893,7 @@ const SiteFilePanel = ({
             <Text type="secondary" ellipsis className={style['site-host']}>
               {activeSite.host}
             </Text>
-            {!isLocalStorageHost(activeSite.host) ? (
-              <SiteConnectionIcon status={siteStatus[activeSite.host]} formatMessage={formatMessage} />
-            ) : null}
+            {!isLocalStorageHost(activeSite.host) ? <SiteConnectionIcon status={siteStatus[activeSite.host]} formatMessage={formatMessage} /> : null}
           </Flex>
         ) : null}
         <div className={style['site-tree']}>
@@ -908,10 +910,7 @@ const SiteFilePanel = ({
       <Modal
         title={
           createModal?.parentName
-            ? formatMessage(
-                { id: createModal?.type === 'directory' ? 'CreateFolderUnder' : 'CreateFileUnder' },
-                { name: createModal.parentName }
-              )
+            ? formatMessage({ id: createModal?.type === 'directory' ? 'CreateFolderUnder' : 'CreateFileUnder' }, { name: createModal.parentName })
             : createModal?.type === 'directory'
               ? formatMessage({ id: 'MenuNewFolder' })
               : formatMessage({ id: 'MenuNewFile' })
@@ -919,11 +918,12 @@ const SiteFilePanel = ({
         open={!!createModal}
         onCancel={() => setCreateModal(null)}
         onOk={handleCreateConfirm}
-        destroyOnClose>
+        destroyOnClose
+      >
         <Flex vertical gap={12}>
           {createFileType && fileTypes.length > 1 ? (
             <Segmented
-              block
+              style={{ alignSelf: 'flex-start' }}
               value={createModal.fileTypeKey}
               options={fileTypes.map(item => ({ value: item.key, label: item.label, icon: item.icon }))}
               onChange={fileTypeKey => setCreateModal(prev => (prev ? { ...prev, fileTypeKey, extra: {} } : prev))}
@@ -952,7 +952,8 @@ const SiteFilePanel = ({
         open={!!renameModal}
         onCancel={() => setRenameModal(null)}
         onOk={handleRenameConfirm}
-        destroyOnClose>
+        destroyOnClose
+      >
         <Input
           value={renameModal?.name || ''}
           onChange={e => setRenameModal(prev => (prev ? { ...prev, name: e.target.value } : prev))}
@@ -966,7 +967,8 @@ const SiteFilePanel = ({
         open={!!moveModal}
         onCancel={() => setMoveModal(null)}
         onOk={handleMoveConfirm}
-        destroyOnClose>
+        destroyOnClose
+      >
         <Flex vertical gap={8}>
           <Text type="secondary">{formatMessage({ id: 'MoveToHint' })}</Text>
           <Select
@@ -984,7 +986,8 @@ const SiteFilePanel = ({
         open={!!siteModal}
         onCancel={() => setSiteModal(null)}
         onOk={handleSiteModalConfirm}
-        destroyOnClose>
+        destroyOnClose
+      >
         <Flex vertical gap={12}>
           <Input
             value={siteModal?.name || ''}
@@ -1012,7 +1015,7 @@ const SiteFilePanel = ({
   );
 };
 
-export const SaveAsModal = ({ open, sites, defaultHost, defaultName = 'untitled.live', onCancel, onOk }) => {
+export const SaveAsModal = ({ open, sites, defaultHost, defaultName = 'untitled.jsx', onCancel, onOk }) => {
   const { formatMessage } = useIntl();
   const { message } = App.useApp();
   const [host, setHost] = useState(defaultHost || sites[0]?.host);
@@ -1097,7 +1100,8 @@ export const SaveAsModal = ({ open, sites, defaultHost, defaultName = 'untitled.
         }
         onOk?.({ host, parentId: parentId || null, name: name.trim() });
       }}
-      destroyOnClose>
+      destroyOnClose
+    >
       <Flex vertical gap={12}>
         <Select
           value={host}
@@ -1107,12 +1111,7 @@ export const SaveAsModal = ({ open, sites, defaultHost, defaultName = 'untitled.
             setParentId('');
           }}
         />
-        <Select
-          value={parentId}
-          options={dirOptions.map(item => ({ value: item.id, label: item.label }))}
-          onChange={setParentId}
-          loading={loading}
-        />
+        <Select value={parentId} options={dirOptions.map(item => ({ value: item.id, label: item.label }))} onChange={setParentId} loading={loading} />
         <Input value={name} onChange={e => setName(e.target.value)} placeholder={formatMessage({ id: 'NamePlaceholder' })} />
       </Flex>
     </Modal>

@@ -14,8 +14,12 @@ LiveComponentEditor 是一个实时的组件编辑器，允许用户在运行时
 - 支持 Antd 组件库集成
 - 可扩展工具栏（toolbarExtra）
 - 多站点文件管理（含 localStorage 适配、`siteActionsOpen` 本地自管站点）
-- 混合模式源码双向定位（预览 ↔ 编辑器，`enableSourceLocate` 可关）
+- 混合模式源码双向定位（预览 ↔ 编辑器，`enableSourceLocate` 可关；`.live` 多文件可跨文件定位）
 - 远程站点 AI 助手（当前选中远程站且 `info.aiEnabled` 时显示）
+- 打开、编辑、预览 `.live` 包，并可生成下载 `.live` 文件
+- 撤销、重做和历史记录，可用 `history` 关闭或换成自定义存储
+- `readOnly` 只读查看，仍可预览、复制和下载
+- 包内可放置 JSON、SVG 和图片，源码通过 `assets` 读取
 
 
 ### 使用场景
