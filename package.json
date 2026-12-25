@@ -1,6 +1,6 @@
 {
   "name": "@kne-components/components-thirdparty",
-  "version": "0.1.83",
+  "version": "0.1.84",
   "description": "用于封装一些体积较大的需要使用时再加载的第三方库.",
   "scripts": {
     "init": "husky",
@@ -83,10 +83,10 @@
     "prettier": "^3.2.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^6.22.2",
-    "sass": "^1.75.0"
+    "react-router-dom": "^6.22.2"
   },
   "dependencies": {
+    "sass": "^1.75.0",
     "@ant-design/icons": "^6.1.0",
     "@babel/standalone": "^7.28.5",
     "@ckeditor/ckeditor5-react": "^11.0.1",

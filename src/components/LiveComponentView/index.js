@@ -10,40 +10,14 @@ import { Flex, Spin } from 'antd';
 import { useIntl } from '@kne/react-intl';
 import withLocale from './withLocale';
 import createJsxSourceLocatePlugin from './jsxSourceLocatePlugin';
-import style from './style.module.scss';
 import preset, { getLibs } from './preset';
+import LivePackageView from '@components/LivePackage/LivePackageView';
+import ErrorComponent from '@components/LivePackage/LiveError';
+import { parseLivePackage } from '@components/LivePackage/parse';
 
 export { default as preset, getLibs } from './preset';
 
 const RENDER_WRAP_PREFIX = 'render(';
-
-const formatErrorMessage = error => {
-  if (error == null) {
-    return '';
-  }
-
-  if (typeof error === 'string') {
-    return error;
-  }
-
-  if (error instanceof Error) {
-    return error.stack || error.message;
-  }
-
-  try {
-    return JSON.stringify(error, null, 2);
-  } catch {
-    return String(error);
-  }
-};
-
-const ErrorComponent = memo(({ error }) => {
-  return (
-    <div className={style['error-message']}>
-      <pre>{formatErrorMessage(error)}</pre>
-    </div>
-  );
-});
 
 /**
  * 内容变更时自动清空错误态，避免预览卡在旧的运行时错误上。
@@ -197,7 +171,18 @@ const resolvePropValue = (type, defaultValue) => {
   return defaultValue;
 };
 
-const LiveComponentView = withLocale(({ content: inputStr, props: componentProps, libs, enableSourceLocate = false }) => {
+const isLivePackageContent = value => {
+  if (!value) {
+    return false;
+  }
+  if (typeof value !== 'string') {
+    return true;
+  }
+  const text = value.trim();
+  return text.startsWith('LIVEPKG1:') || (text.startsWith('{') && text.includes('"manifest"') && text.includes('"files"'));
+};
+
+const LegacyLiveComponentView = withLocale(({ content: inputStr, props: componentProps, libs, enableSourceLocate = false }) => {
   const { formatMessage, locale } = useIntl();
   const { content, lineOffset, props, scope, error } = useMemo(() => {
     try {
@@ -274,8 +259,24 @@ const LiveComponentView = withLocale(({ content: inputStr, props: componentProps
   );
 });
 
+const LiveComponentView = props => {
+  if (props.pkg || props.file || isLivePackageContent(props.content)) {
+    return (
+      <LivePackageView
+        pkg={props.pkg}
+        file={props.file}
+        content={props.content}
+        props={props.props}
+        libs={props.libs}
+        enableSourceLocate={props.enableSourceLocate}
+      />
+    );
+  }
+  return <LegacyLiveComponentView {...props} />;
+};
+
 const LiveComponentsViewCatch = memo(props => {
-  const resetKey = typeof props.content === 'string' ? props.content : String(props.content || '');
+  const resetKey = props.pkg || props.file || (typeof props.content === 'string' ? props.content : String(props.content || ''));
   return (
     <ResettableErrorBoundary resetKey={resetKey} errorComponent={ErrorComponent}>
       <LiveComponentView {...props} />
@@ -335,5 +336,6 @@ const LiveComponentViewFetch = createWithFetch({
 
 LiveComponentsViewCatch.Fetch = LiveComponentViewFetch;
 LiveComponentsViewCatch.preset = preset;
+LiveComponentsViewCatch.parseLivePackage = parseLivePackage;
 
 export default LiveComponentsViewCatch;

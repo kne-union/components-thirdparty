@@ -4,7 +4,7 @@
 
 | 属性名 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
-| defaultValue | string | - | 默认组件配置（PlantUML 编码） |
+| defaultValue | string | - | 默认内容。单文件组件为 PlantUML 编码配置；`.live` 包为 `LIVEPKG1:` 字符串，或 `{ manifest, files }` 的 JSON 字符串 |
 | defaultMod | string | 'mix' | 默认显示模式 |
 | height | number | 500 | 未传 `className` 时用于默认容器高度（内容区 + 约 120px 工具栏） |
 | className | string | - | 合并到最外层容器；可通过 CSS 设置高度（如 `height: 100vh`），内部自动撑满 |
@@ -12,13 +12,18 @@
 | width | number | 260 | 开启 `sites` 时左侧站点面板展开宽度（不可拖拽，可展开/收起） |
 | libs | object | { lodash, dayjs } | 可用库集合 |
 | onChange | function | - | 配置变化回调函数 |
-| toolbarExtra | ReactNode | - | 扩展工具栏按钮（渲染在复制/导入之后） |
+| toolbarExtra | ReactNode | - | 扩展工具栏按钮（渲染在内置操作之后，窄屏放不下时收进「更多」） |
 | sites | `{ host, name }[]` | - | 传入数组（可为 `[]`）时开启左侧多站点文件面板 |
 | onSitesChange | function | - | 合并后站点列表变更回调（props + 本地添加） |
 | siteActionsOpen | boolean | true | 开启后可添加站点；本地添加的站点可编辑/删除，`sites` 配置的不可改删 |
 | userSitesStorageKey | string | `live-component-editor:user-sites` | 用户自行添加站点在 `localStorage` 中的存储 key；站点/文件选择缓存为 `{key}:selection` |
 | transformContentUrl | `(url: string) => string` \| null | `null` | 复制内容地址弹窗：传入时在「已创建」列表额外展示转换后的打开地址（与源内容地址一并显示）；默认仅显示源地址 |
 | enableSourceLocate | boolean | true | 是否启用混合模式源码双向定位（预览↔编辑器） |
+| packageInfo | `{ name, displayName, version, description, remotes }` | - | 注入 `.live` 包信息，覆盖 `manifest.json` 中的同名字段；未传的字段保持原值 |
+| history | boolean \| object | true | 编辑历史。`false` 关闭；不传或 `true` 时，已打开的站点文件优先写入该站点，站点没有历史接口或尚未保存成文件时写入 `localStorage`；传入对象时使用该存储，需提供 `list`、`get`、`append`、`remove`、`clear` |
+| readOnly | boolean | false | 只读。代码、参数、组件域和包内文件不可改，新建、保存、导入、撤销和恢复历史不可用；预览、切换视图、复制和下载仍可用 |
+
+打开 `.live` 后，编辑器展示包内文件树、源码与实时预览。`.jsx`、`.js`、`.css`、`.scss` 只能新建在 `src` 下：`.jsx` 会作为子组件写入对应层的 `components`，`.js` 会作为工具写入 `dependencies`，`.css` / `.scss` 会写入 `styles`，以下划线开头的 `.scss` 写入 `styleDependencies`，只供其他样式引用；新建的样式会自动由组件引用，依次匹配同名组件、发起新建的组件和所在目录的组件。包内还可以放 JSON、SVG、文本和图片：可新建 `.json` / `.svg`，也可在新建文件面板或文件树菜单里上传到对应目录；这些文件不写入清单。各层源码都可使用 `assets.url(path)`、`assets.text(path)`、`assets.json(path)`，路径相对包根。样式里指向包内文件的相对 `url(...)` 会在预览时换成可显示的地址。图片在编辑器中预览，不按文本编辑。`manifest.json` 只读，名称、描述、版本、远程源通过文件树顶部的设置按钮修改，由 `packageInfo` 传入的字段不可修改，打开组件入口 `.jsx` 时，代码上方可切换「组件参数」「组件域」「组件内容」，参数和组件域写回该组件自己的定义，「引用参考」列出该组件可用的参数、组件和工具；`.scss` 文件菜单的「添加引用」用于选择要用 `@use` 引入的其他 `.scss`，`@use` 的文件会自动声明到对应组件，打开 `.scss` 时，顶部「引用参考」列出引用它的组件和可用 `@use` 引入的样式；工具库由 `libs` 注入，新建包和组件时自动声明，界面不提供修改；重命名或删除文件时，描述文件中的引用会同步更新。`getValue` / `onChange` 输出 `LIVEPKG1:` 包装字符串。站点文件按类型区分扩展名：单文件组件为 `.jsx`，多文件包为 `.live`，新建时选择类型，另存为时按当前内容自动使用对应扩展名。新建按钮创建空白包；下载按钮会把当前包（或由旧配置生成的包）导出为 `.live` ZIP。
 
 #### 显示模式 (mod)
 
@@ -62,7 +67,10 @@
 | 操作 | 说明 |
 |------|------|
 | 复制 | 将当前配置（PlantUML 编码字符串）写入系统剪贴板 |
-| 从剪贴板导入 | 读取剪贴板并解析为组件配置（支持编码字符串或 JSON），覆盖当前编辑内容 |
+| 从剪贴板导入 | 读取剪贴板并解析为组件配置（支持编码字符串、JSON 或 `.live` 包装字符串），覆盖当前编辑内容 |
+| 新建 .live | 创建空白 `.live` 包并进入包编辑工作区 |
+| 打开 .live | 选择本地 `.live` ZIP，展示包内文件并预览 |
+| 下载 .live | 将当前 `.live` 包或由旧配置生成的包下载为 ZIP |
 | 保存 | 存在 `sites` 时可用；将当前配置保存到已打开且可写（`permission === 'rw'`）的文件 |
 | 另存为 | 存在 `sites` 时可用；选择站点/父目录/文件名后创建新文件 |
 | 复制内容地址 | 远程站点文件右键菜单 / 工具栏；弹窗创建带有效期的 `{prefix}/content/{shorten}`（不含站点 shorten）并管理已有链接 |
@@ -124,6 +132,7 @@
 - **高亮**：只读测量目标 `getBoundingClientRect`，在预览内容外渲染 overlay，不修改预览 DOM 结构/样式。
 - **关闭**：`enableSourceLocate={false}` 时关闭全部定位交互，且不注入 `data-live-*`。
 - **降级**：预览未就绪或无法映射时轻提示；空白内容不提示。
+- **`.live` 包**：编辑 `.live` 时同样生效；预览节点额外带 `data-live-file`，双击可切换到对应源文件再定位行列，光标高亮只匹配当前打开的文件。
 
 #### 集成功能
 

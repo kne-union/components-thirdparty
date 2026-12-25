@@ -7,12 +7,11 @@
 const createJsxSourceLocatePlugin = (options = {}) => {
   const lineOffset = Number(options.lineOffset) || 0;
   const wrapPrefix = options.wrapPrefix || 'render(';
+  const file = options.file;
 
   return function jsxSourceLocatePlugin({ types: t }) {
     const ensureAttr = (opening, name, value) => {
-      const existed = opening.attributes.find(
-        attr => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name) && attr.name.name === name
-      );
+      const existed = opening.attributes.find(attr => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name) && attr.name.name === name);
       if (existed) {
         return;
       }
@@ -41,6 +40,9 @@ const createJsxSourceLocatePlugin = (options = {}) => {
 
           ensureAttr(path.node, 'data-live-line', line);
           ensureAttr(path.node, 'data-live-column', column);
+          if (file) {
+            ensureAttr(path.node, 'data-live-file', file);
+          }
         }
       }
     };

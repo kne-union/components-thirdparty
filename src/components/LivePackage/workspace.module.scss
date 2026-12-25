@@ -1,0 +1,346 @@
+@use '~@kne/responsive-utils/scss' as resp;
+
+// 与 form-creator 一致：浅灰底承托，内容面板为无边框白底，靠留白分区
+.workspace {
+  height: 100%;
+  min-height: 0;
+  padding: 8px;
+  box-sizing: border-box;
+  background: var(--ant-color-bg-layout, #f5f5f5);
+  border-radius: 12px;
+
+  // 分隔条落在留白中间，仅悬停或拖拽时显示
+  :global(.ant-splitter-bar-dragger):not(:hover):not(:global(.ant-splitter-bar-dragger-active)) {
+    &::before,
+    &::after {
+      background: transparent;
+    }
+  }
+}
+
+.pane-start {
+  padding-right: 8px;
+}
+
+.pane-code {
+  padding: 0 8px;
+}
+
+.pane-end {
+  padding-left: 8px;
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.files-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.files-title {
+  min-width: 0;
+}
+
+.files-version {
+  flex: none;
+  margin-right: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+}
+
+.draft {
+  flex: none;
+  margin-right: 8px;
+  padding: 8px;
+  background: var(--ant-color-bg-container, #fff);
+  border-radius: 8px;
+}
+
+.draft-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.draft-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.draft-cancel:global(.ant-btn) {
+  color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+}
+
+.draft-ext {
+  flex: none;
+  width: 80px;
+}
+
+.draft-upload:global(.ant-btn) {
+  margin-top: 8px;
+}
+
+.draft-error {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ant-color-error-text, #cf1322);
+}
+
+// 右侧不留白，滚动条贴住面板边缘；右间距由标题栏和新建区各自保留
+.files-tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.code,
+.preview,
+.preview-panel {
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.code,
+.preview {
+  background: var(--ant-color-bg-container, #fff);
+  border-radius: 8px;
+}
+
+.code {
+  overflow: hidden;
+}
+
+.asset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+  background:
+    linear-gradient(45deg, #f3f3f3 25%, transparent 25%) 0 0 / 16px 16px,
+    linear-gradient(-45deg, #f3f3f3 25%, transparent 25%) 0 8px / 16px 16px,
+    linear-gradient(45deg, transparent 75%, #f3f3f3 75%) 8px -8px / 16px 16px,
+    linear-gradient(-45deg, transparent 75%, #f3f3f3 75%) -8px 0 / 16px 16px,
+    #fff;
+
+  img {
+    max-width: 100%;
+    max-height: calc(100% - 32px);
+    object-fit: contain;
+  }
+}
+
+// 只读文件：灰底、文字减淡、不显示光标，与可编辑文件区分
+.readonly {
+  position: relative;
+  height: 100%;
+  background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02));
+
+  :global {
+    .monaco-editor,
+    .monaco-editor-background,
+    .monaco-editor .margin {
+      background-color: transparent;
+    }
+
+    .monaco-editor .view-lines {
+      opacity: 0.7;
+    }
+
+    .monaco-editor .cursors-layer {
+      display: none;
+    }
+  }
+}
+
+.readonly-badge {
+  position: absolute;
+  top: 8px;
+  right: 20px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 22px;
+  color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+  pointer-events: none;
+  background: var(--ant-color-fill-secondary, rgba(0, 0, 0, 0.06));
+  border-radius: 11px;
+}
+
+.config {
+  // 代码面板较窄时，参数表按面板宽度切换为紧凑布局
+  @include resp.responsive-container;
+
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.config-tabs {
+  flex: none;
+  padding: 0 12px;
+
+  :global(.ant-tabs-nav) {
+    margin-bottom: 0;
+  }
+}
+
+.config-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.config-editor {
+  flex: 1;
+  min-height: 0;
+}
+
+.config-body {
+  flex: 1;
+  min-height: 0;
+
+  // 外层已是白底面板，参数编辑区不再叠加灰底
+  > div {
+    background: transparent;
+  }
+}
+
+.preview-panel {
+  position: relative;
+  overflow: hidden;
+}
+
+.preview {
+  overflow: auto;
+  padding: 16px;
+}
+
+.preview-inner {
+  min-height: 100%;
+}
+
+.preview-locate-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  overflow: hidden;
+}
+
+.preview-locate-hover,
+.preview-locate-cursor,
+.preview-locate-flash {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+}
+
+.preview-locate-hover {
+  border: 1px dashed var(--primary-color, #1677ff);
+  background: rgba(22, 119, 255, 0.06);
+}
+
+.preview-locate-cursor {
+  border: 1px solid var(--primary-color, #1677ff);
+  background: rgba(22, 119, 255, 0.08);
+}
+
+.preview-locate-flash {
+  border: 1px solid var(--primary-color, #1677ff);
+  background: rgba(22, 119, 255, 0.12);
+  animation: live-locate-fade 1s ease forwards;
+}
+
+.preview-locate-selection {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: auto;
+  border-radius: 4px;
+}
+
+.preview-locate-actions {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity 0.15s ease;
+  z-index: 2;
+}
+
+.preview-locate-selection:hover .preview-locate-actions,
+.preview-locate-actions:hover {
+  opacity: 0.8;
+}
+
+@keyframes live-locate-fade {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@include resp.mobile-container {
+  .workspace {
+    padding: 10px;
+  }
+
+  .files {
+    padding: 0 0 5px;
+  }
+
+  .files-header {
+    padding-right: 0;
+  }
+
+  .draft {
+    margin-right: 0;
+  }
+
+  .pane-start {
+    padding: 0 0 5px;
+  }
+
+  .pane-code {
+    padding: 5px 0;
+  }
+
+  .pane-end {
+    padding: 5px 0 0;
+  }
+
+  .preview {
+    padding: 12px;
+  }
+}

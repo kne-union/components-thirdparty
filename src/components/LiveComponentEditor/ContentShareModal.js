@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Empty, Flex, Input, Modal, Segmented, Space, Spin, Tag, Typography } from 'antd';
+import { App, Button, Empty, Flex, Input, Modal, Segmented, Space, Spin, Tag, Tooltip, Typography } from 'antd';
 import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined } from '@ant-design/icons';
 import { useIntl } from '@kne/react-intl';
 import useRefCallback from '@kne/use-ref-callback';
@@ -228,20 +228,19 @@ const ContentShareModal = ({ open, siteHost, fileId, fileName, transformContentU
                           <Tag color={forever ? 'default' : 'blue'}>
                             {forever
                               ? formatMessage({ id: 'ContentShareExpireNever' })
-                              : formatMessage(
-                                  { id: 'ContentShareExpiresAt' },
-                                  { time: formatExpires(item.expires, formatMessage) }
-                                )}
+                              : formatMessage({ id: 'ContentShareExpiresAt' }, { time: formatExpires(item.expires, formatMessage) })}
                           </Tag>
                         </Space>
-                        <Button
-                          type="text"
-                          size="small"
-                          danger
-                          icon={<DeleteOutlined />}
-                          aria-label={formatMessage({ id: 'MenuRemove' })}
-                          onClick={() => handleRemove(item)}
-                        />
+                        <Tooltip title={formatMessage({ id: 'MenuRemove' })}>
+                          <Button
+                            type="text"
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            aria-label={formatMessage({ id: 'MenuRemove' })}
+                            onClick={() => handleRemove(item)}
+                          />
+                        </Tooltip>
                       </Flex>
                       <Flex vertical gap={8}>
                         <Flex vertical gap={4}>

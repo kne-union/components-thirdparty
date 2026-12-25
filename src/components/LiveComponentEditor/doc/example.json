@@ -3,7 +3,7 @@
   "list": [
     {
       "title": "基础用法",
-      "description": "实时编辑与预览，支持工具栏扩展与本地站点文件",
+      "description": "打开完整的活动主页 .live 包：嵌套子组件、包内 SVG、JPEG 与 JSON，议程可筛选、可报名。可切换只读",
       "code": "./base.js",
       "scope": [
         {
@@ -20,6 +20,21 @@
       "title": "多站点",
       "description": "多个 localStorage 站点与自定义工具栏按钮",
       "code": "./sites.js",
+      "scope": [
+        {
+          "name": "_LiveComponentEditor",
+          "packageName": "@components/LiveComponentEditor"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        }
+      ]
+    },
+    {
+      "title": ".live 包",
+      "description": "打开、预览并下载 RFC 规定的 .live 文件",
+      "code": "./live-package.js",
       "scope": [
         {
           "name": "_LiveComponentEditor",

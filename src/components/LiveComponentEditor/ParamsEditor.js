@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Button, Input, InputNumber, Select, Switch, Typography } from 'antd';
+import { Button, Input, InputNumber, Select, Switch, Tooltip, Typography } from 'antd';
 import { CaretDownOutlined, CaretRightOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useIntl } from '@kne/react-intl';
 import classnames from 'classnames';
 import JSONEditor from '@components/JSONEditor';
+import { createRowId, getEmptyDefaultValue } from './paramRows';
 import style from './style.module.scss';
 
 const IDENTIFIER_REG = /^[A-Za-z_$][\w$]*$/;
@@ -20,11 +21,6 @@ const PROP_TYPES = [
 ];
 
 const JSON_TYPES = ['array', 'object'];
-
-let rowSeed = 0;
-export const createRowId = () => `row-${(rowSeed += 1)}`;
-
-export const getEmptyDefaultValue = type => (type === 'boolean' ? false : type === 'number' ? null : '');
 
 export const getScopeNameFromToken = token => {
   if (!REMOTE_TOKEN_REG.test(token || '')) {
@@ -114,14 +110,12 @@ const JsonSummary = ({ type, value, open, error, onToggle }) => {
     <button type="button" className={classnames(style['param-json'], { [style['is-error']]: error })} onClick={onToggle}>
       {open ? <CaretDownOutlined /> : <CaretRightOutlined />}
       <code className={style['param-json-text']}>{text ? text.replace(/\s+/g, ' ') : type === 'array' ? '[]' : '{}'}</code>
-      {parsed && (
-        <span className={style['param-json-count']}>{formatMessage({ id: type === 'array' ? 'JsonItems' : 'JsonFields' }, { count })}</span>
-      )}
+      {parsed && <span className={style['param-json-count']}>{formatMessage({ id: type === 'array' ? 'JsonItems' : 'JsonFields' }, { count })}</span>}
     </button>
   );
 };
 
-const PropValueInput = ({ row, error, open, onToggle, onChange }) => {
+const PropValueInput = ({ row, error, open, readOnly, onToggle, onChange }) => {
   const { formatMessage } = useIntl();
   const type = row.type || 'string';
   if (type === 'number') {
@@ -129,6 +123,7 @@ const PropValueInput = ({ row, error, open, onToggle, onChange }) => {
       <InputNumber
         className={style['param-control']}
         value={row.defaultValue}
+        disabled={readOnly}
         placeholder={formatMessage({ id: 'DefaultValue' })}
         onChange={value => onChange(value)}
       />
@@ -137,7 +132,7 @@ const PropValueInput = ({ row, error, open, onToggle, onChange }) => {
   if (type === 'boolean') {
     return (
       <span className={style['param-switch']}>
-        <Switch size="small" checked={!!row.defaultValue} onChange={onChange} />
+        <Switch size="small" disabled={readOnly} checked={!!row.defaultValue} onChange={onChange} />
         <code>{String(!!row.defaultValue)}</code>
       </span>
     );
@@ -157,13 +152,14 @@ const PropValueInput = ({ row, error, open, onToggle, onChange }) => {
     <Input
       className={style['param-control']}
       value={row.defaultValue}
+      disabled={readOnly}
       placeholder={formatMessage({ id: 'DefaultValue' })}
       onChange={e => onChange(e.target.value)}
     />
   );
 };
 
-export const PropsEditor = ({ rows, errors, onChange }) => {
+export const PropsEditor = ({ rows, errors, readOnly, onChange }) => {
   const { formatMessage } = useIntl();
   const [expanded, setExpanded] = useState({});
   const updateRow = (id, patch) => onChange(rows.map(row => (row.id === id ? Object.assign({}, row, patch) : row)));
@@ -203,6 +199,7 @@ export const PropsEditor = ({ rows, errors, onChange }) => {
                     status={error?.name ? 'error' : undefined}
                     prefix={<span className={style['param-prefix']}>props.</span>}
                     placeholder={formatMessage({ id: 'VarName' })}
+                    disabled={readOnly}
                     onChange={e => updateRow(row.id, { name: e.target.value.trim() })}
                   />
                   <Select
@@ -210,6 +207,7 @@ export const PropsEditor = ({ rows, errors, onChange }) => {
                     value={row.type || 'string'}
                     options={typeOptions}
                     popupMatchSelectWidth={false}
+                    disabled={readOnly}
                     onChange={type => {
                       updateRow(row.id, { type, defaultValue: getEmptyDefaultValue(type) });
                       setExpanded(current => Object.assign({}, current, { [row.id]: JSON_TYPES.includes(type) }));
@@ -220,19 +218,29 @@ export const PropsEditor = ({ rows, errors, onChange }) => {
                     error={error}
                     open={open}
                     onToggle={() => setExpanded(current => Object.assign({}, current, { [row.id]: !current[row.id] }))}
+                    readOnly={readOnly}
                     onChange={defaultValue => updateRow(row.id, { defaultValue })}
                   />
-                  <Button
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={formatMessage({ id: 'Delete' })}
-                    onClick={() => onChange(rows.filter(item => item.id !== row.id))}
-                  />
+                  {readOnly ? null : (
+                    <Tooltip title={formatMessage({ id: 'Delete' })}>
+                      <Button
+                        type="text"
+                        danger
+                        icon={<DeleteOutlined />}
+                        aria-label={formatMessage({ id: 'Delete' })}
+                        onClick={() => onChange(rows.filter(item => item.id !== row.id))}
+                      />
+                    </Tooltip>
+                  )}
                 </div>
                 {open && (
                   <div className={style['param-json-editor']}>
-                    <JSONEditor.Field value={row.defaultValue} height={160} onChange={value => updateRow(row.id, { defaultValue: value ?? '' })} />
+                    <JSONEditor.Field
+                      value={row.defaultValue}
+                      height={160}
+                      readOnly={readOnly}
+                      onChange={value => updateRow(row.id, { defaultValue: value ?? '' })}
+                    />
                   </div>
                 )}
                 <RowError error={error} />
@@ -243,18 +251,21 @@ export const PropsEditor = ({ rows, errors, onChange }) => {
       ) : (
         <div className={style['param-empty']}>{formatMessage({ id: 'ParamsEmpty' })}</div>
       )}
-      <Button
-        type="dashed"
-        block
-        icon={<PlusOutlined />}
-        onClick={() => onChange([...rows, { id: createRowId(), name: '', type: 'string', defaultValue: '' }])}>
-        {formatMessage({ id: 'AddParam' })}
-      </Button>
+      {readOnly ? null : (
+        <Button
+          type="dashed"
+          block
+          icon={<PlusOutlined />}
+          onClick={() => onChange([...rows, { id: createRowId(), name: '', type: 'string', defaultValue: '' }])}
+        >
+          {formatMessage({ id: 'AddParam' })}
+        </Button>
+      )}
     </div>
   );
 };
 
-export const ScopeEditor = ({ rows, errors, builtins, onChange }) => {
+export const ScopeEditor = ({ rows, errors, builtins, readOnly, onChange }) => {
   const { formatMessage } = useIntl();
   const updateRow = (id, patch) => onChange(rows.map(row => (row.id === id ? Object.assign({}, row, patch) : row)));
 
@@ -293,11 +304,13 @@ export const ScopeEditor = ({ rows, errors, builtins, onChange }) => {
                     prefix={<span className={style['param-prefix']}>{'<'}</span>}
                     suffix={<span className={style['param-prefix']}>{'/>'}</span>}
                     placeholder="InfoPage"
+                    disabled={readOnly}
                     onChange={e => updateRow(row.id, { name: e.target.value.trim() })}
                   />
                   <Input
                     className={classnames(style['param-control'], style['param-token'])}
                     value={row.token}
+                    disabled={readOnly}
                     status={error?.token ? 'error' : undefined}
                     placeholder="components-core:InfoPage@CentralContent"
                     onChange={e => {
@@ -310,13 +323,17 @@ export const ScopeEditor = ({ rows, errors, builtins, onChange }) => {
                       updateRow(row.id, patch);
                     }}
                   />
-                  <Button
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={formatMessage({ id: 'Delete' })}
-                    onClick={() => onChange(rows.filter(item => item.id !== row.id))}
-                  />
+                  {readOnly ? null : (
+                    <Tooltip title={formatMessage({ id: 'Delete' })}>
+                      <Button
+                        type="text"
+                        danger
+                        icon={<DeleteOutlined />}
+                        aria-label={formatMessage({ id: 'Delete' })}
+                        onClick={() => onChange(rows.filter(item => item.id !== row.id))}
+                      />
+                    </Tooltip>
+                  )}
                 </div>
                 <RowError error={error} />
               </div>
@@ -326,9 +343,11 @@ export const ScopeEditor = ({ rows, errors, builtins, onChange }) => {
       ) : (
         <div className={style['param-empty']}>{formatMessage({ id: 'ScopeEmpty' })}</div>
       )}
-      <Button type="dashed" block icon={<PlusOutlined />} onClick={() => onChange([...rows, { id: createRowId(), name: '', token: '' }])}>
-        {formatMessage({ id: 'AddScope' })}
-      </Button>
+      {readOnly ? null : (
+        <Button type="dashed" block icon={<PlusOutlined />} onClick={() => onChange([...rows, { id: createRowId(), name: '', token: '' }])}>
+          {formatMessage({ id: 'AddScope' })}
+        </Button>
+      )}
     </div>
   );
 };

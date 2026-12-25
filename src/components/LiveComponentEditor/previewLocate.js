@@ -101,12 +101,7 @@ const pointToRectDistance = (x, y, rect) => {
 };
 
 /** 预览根内距点击点最近的带标记元素（阈值内） */
-export const findNearestMarkedByGeometry = (
-  previewRoot,
-  clientX,
-  clientY,
-  maxDistance = GEOMETRY_NEAREST_MAX_DISTANCE
-) => {
+export const findNearestMarkedByGeometry = (previewRoot, clientX, clientY, maxDistance = GEOMETRY_NEAREST_MAX_DISTANCE) => {
   if (!previewRoot) {
     return null;
   }
@@ -139,10 +134,12 @@ export const getSourceFromElement = el => {
     return null;
   }
   const column = Number(el.getAttribute('data-live-column') || 1);
+  const file = el.getAttribute('data-live-file') || undefined;
   return {
     element: el,
     line,
-    column: Number.isFinite(column) && column > 0 ? column : 1
+    column: Number.isFinite(column) && column > 0 ? column : 1,
+    file
   };
 };
 
@@ -190,7 +187,7 @@ export const unionRects = rects => {
   };
 };
 
-export const findSameSourceElements = (previewRoot, line, column) => {
+export const findSameSourceElements = (previewRoot, line, column, file) => {
   if (!previewRoot) {
     return [];
   }
@@ -199,7 +196,8 @@ export const findSameSourceElements = (previewRoot, line, column) => {
   return Array.from(previewRoot.querySelectorAll('[data-live-line]')).filter(el => {
     return (
       el.getAttribute('data-live-line') === lineStr &&
-      (el.getAttribute('data-live-column') || '1') === columnStr
+      (el.getAttribute('data-live-column') || '1') === columnStr &&
+      (!file || (el.getAttribute('data-live-file') || '') === file)
     );
   });
 };
@@ -224,13 +222,15 @@ export const resolveSourceFromPoint = (clientX, clientY, previewRoot) => {
 /**
  * 编辑器光标行列 → 预览中最佳标记节点（可多个同标）
  */
-export const resolveElementsFromEditorPosition = (previewRoot, lineNumber, columnNumber) => {
+export const resolveElementsFromEditorPosition = (previewRoot, lineNumber, columnNumber, file) => {
   if (!previewRoot) {
     return [];
   }
   const line = Math.max(1, Number(lineNumber) || 1);
   const column = Math.max(1, Number(columnNumber) || 1);
-  const marked = Array.from(previewRoot.querySelectorAll('[data-live-line]'));
+  const marked = Array.from(previewRoot.querySelectorAll('[data-live-line]')).filter(
+    el => !file || (el.getAttribute('data-live-file') || '') === file
+  );
   if (!marked.length) {
     return [];
   }
@@ -304,7 +304,7 @@ export const handlePreviewLocate = (event, { codeEditorRef, previewRoot } = {}) 
 
   revealEditorPosition(codeEditorRef?.current, resolved.line, resolved.column);
 
-  let elements = findSameSourceElements(previewRoot, resolved.line, resolved.column);
+  let elements = findSameSourceElements(previewRoot, resolved.line, resolved.column, resolved.file);
   if (!elements.length) {
     elements = [resolved.element];
   }
@@ -312,6 +312,7 @@ export const handlePreviewLocate = (event, { codeEditorRef, previewRoot } = {}) 
     ok: true,
     line: resolved.line,
     column: resolved.column,
+    file: resolved.file,
     elements,
     rects: measureHighlightRects(elements)
   };

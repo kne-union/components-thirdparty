@@ -9,7 +9,7 @@ import '@kne/json-view/dist/index.css';
 import { useIntl } from '@kne/react-intl';
 import withLocale from './withLocale';
 
-const JSONEditorField = withLocale(({ value, onChange, className, height }) => {
+const JSONEditorField = withLocale(({ value, onChange, className, height, readOnly }) => {
   const { formatMessage } = useIntl();
   const [type, setType] = useState('code');
   const [editor, setEditor] = useState();
@@ -55,8 +55,9 @@ const JSONEditorField = withLocale(({ value, onChange, className, height }) => {
           className={style['code-editor']}
           height={height}
           defaultValue={value ?? ''}
-          onChange={onChange}
           language="json"
+          options={readOnly ? { readOnly: true, domReadOnly: true } : undefined}
+          onChange={readOnly ? undefined : onChange}
           onMount={({ editor }) => {
             setEditor(editor);
           }}
