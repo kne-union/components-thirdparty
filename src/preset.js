@@ -4,8 +4,12 @@ import { Spin, Empty, message } from 'antd';
 import axios from 'axios';
 import { preset as remoteLoaderPreset } from '@kne/remote-loader';
 import omit from 'lodash/omit';
+import { loader as monacoLoader } from '@monaco-editor/react';
 
 window.PUBLIC_URL = window.runtimePublicUrl || process.env.PUBLIC_URL;
+window.MONACO_EDITOR_DIR = 'https://cdn.leapin-ai.com/components/monaco-editor/0.52.2';
+// example-driver 不读取 MONACO_EDITOR_DIR，这里直接配置共享的 Monaco loader
+monacoLoader.config({ paths: { vs: `${window.MONACO_EDITOR_DIR}/min/vs` } });
 
 export const globalInit = async () => {
   const ajax = (() => {

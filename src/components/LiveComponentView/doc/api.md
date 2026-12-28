@@ -31,7 +31,7 @@ preset({ libs: { lodash, dayjs, _: lodash } });
 
 | 字段    | 说明                                                                                                       |
 | ------- | ---------------------------------------------------------------------------------------------------------- |
-| content | 组件 JSX 源码字符串，内部以 `render(...)` 包裹后由 Babel（es2015 + react）编译                             |
+| content | 组件 JSX 源码字符串，内部以 `render(...)` 包裹后由 SWC 按需编译                             |
 | props   | 参数定义：`{ name: { type, defaultValue } }`，`type` 支持 string、number、boolean、array、object、function |
 | scope   | 远程模块映射：`{ 变量名: 'moduleToken' }`，如 `{ FormInfo: 'components-core:FormInfo' }`                   |
 

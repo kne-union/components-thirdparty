@@ -11,4 +11,4 @@ export { default as OpenApiView } from './OpenApiView';
 export { default as EnvPanel } from './EnvPanel';
 export { default as parseOpenApiData, isOpenApiDoc } from './OpenApiView/parseOpenApiData';
 export { loadSampleDoc, downloadJSON, ImportButton } from './importExport';
-export { createSiteApi, isLocalStorageHost } from '@components/LiveComponentEditor/siteApi';
+export { createSiteApi, isLocalStorageHost } from '@components/LiveComponentEditor';
