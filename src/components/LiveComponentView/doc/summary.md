@@ -1,4 +1,4 @@
-动态 React 组件渲染器：解析 `LiveComponentEditor` 导出的 `content` 配置，经 Babel 转译后在运行环境中执行 JSX，用于内容预览、文档演示及 CKEditor 交互组件阅读态。
+动态 React 组件渲染器：解析 `LiveComponentEditor` 导出的 `content` 配置，经 SWC 按需转译后在运行环境中执行 JSX，用于内容预览、文档演示及 CKEditor 交互组件阅读态。
 
 ### 主要特性
 

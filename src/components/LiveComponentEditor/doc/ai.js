@@ -31,7 +31,7 @@ const AiExample = () => {
         message="AI Mock 站点（无需后端）"
         description={
           <span>
-            已拦截 <code>{MOCK_HOST}</code>。右侧 AI 面板应直接出现；可打开左侧「AI Demo」再试生成，或直接对编辑器内容完善需求后点「开始生成」。
+            已拦截 <code>{MOCK_HOST}</code>。站点面板和 AI 面板默认收起，可分别从左侧折叠栏和工具栏展开；可在站点面板打开「AI Demo」再试生成，或直接对编辑器内容完善需求后点「开始生成」。
           </span>
         }
       />

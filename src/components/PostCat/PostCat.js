@@ -13,9 +13,7 @@ import {
 import { useIntl } from '@kne/react-intl';
 import useRefCallback from '@kne/use-ref-callback';
 import classnames from 'classnames';
-import SiteFilePanel, { SaveAsModal } from '@components/LiveComponentEditor/SiteFilePanel';
-import withSiteLocale from '@components/LiveComponentEditor/withLocale';
-import { createSiteApi, writeEditorSelection } from '@components/LiveComponentEditor/siteApi';
+import { SiteFilePanel as SitePanel, SaveAsModal as SiteSaveAsModal, createSiteApi, writeEditorSelection } from '@components/LiveComponentEditor';
 import withLocale from './withLocale';
 import OpenApiView from './OpenApiView';
 import { isOpenApiDoc } from './OpenApiView/parseOpenApiData';
@@ -32,9 +30,6 @@ export const DEFAULT_USER_ENVS_STORAGE_KEY = 'postcat:user-envs';
 export const DEFAULT_HISTORY_STORAGE_KEY = 'postcat:history';
 export const CASES_FIELD = 'x-postcat-cases';
 export const SUBSCRIPTION_EXTENSION = '.url';
-
-const SitePanel = withSiteLocale(SiteFilePanel);
-const SiteSaveAsModal = withSiteLocale(SaveAsModal);
 
 export const isSubscriptionFile = name =>
   String(name || '')

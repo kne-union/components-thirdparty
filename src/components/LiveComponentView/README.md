@@ -2,7 +2,7 @@
 
 ### 概述
 
-动态 React 组件渲染器：解析 `LiveComponentEditor` 导出的 `content` 配置，经 Babel 转译后在运行环境中执行 JSX，用于内容预览、文档演示及 CKEditor 交互组件阅读态。
+动态 React 组件渲染器：解析 `LiveComponentEditor` 导出的 `content` 配置，经 SWC 按需转译后在运行环境中执行 JSX，用于内容预览、文档演示及 CKEditor 交互组件阅读态。
 
 ### 主要特性
 
@@ -346,7 +346,7 @@ preset({ libs: { lodash, dayjs, _: lodash } });
 
 | 字段    | 说明                                                                                                       |
 | ------- | ---------------------------------------------------------------------------------------------------------- |
-| content | 组件 JSX 源码字符串，内部以 `render(...)` 包裹后由 Babel（es2015 + react）编译                             |
+| content | 组件 JSX 源码字符串，内部以 `render(...)` 包裹后由 SWC 按需编译                             |
 | props   | 参数定义：`{ name: { type, defaultValue } }`，`type` 支持 string、number、boolean、array、object、function |
 | scope   | 远程模块映射：`{ 变量名: 'moduleToken' }`，如 `{ FormInfo: 'components-core:FormInfo' }`                   |
 

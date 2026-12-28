@@ -610,7 +610,7 @@ const AiExample = () => {
         message="AI Mock 站点（无需后端）"
         description={
           <span>
-            已拦截 <code>{MOCK_HOST}</code>。右侧 AI 面板应直接出现；可打开左侧「AI Demo」再试生成，或直接对编辑器内容完善需求后点「开始生成」。
+            已拦截 <code>{MOCK_HOST}</code>。站点面板和 AI 面板默认收起，可分别从左侧折叠栏和工具栏展开；可在站点面板打开「AI Demo」再试生成，或直接对编辑器内容完善需求后点「开始生成」。
           </span>
         }
       />
@@ -643,7 +643,7 @@ render(<AiExample />);
 | height | number | 500 | 未传 `className` 时用于默认容器高度（内容区 + 约 120px 工具栏） |
 | className | string | - | 合并到最外层容器；可通过 CSS 设置高度（如 `height: 100vh`），内部自动撑满 |
 | style | object | - | 最外层容器行内样式 |
-| width | number | 260 | 开启 `sites` 时左侧站点面板展开宽度（不可拖拽，可展开/收起） |
+| width | number | 260 | 开启 `sites` 时左侧站点面板展开宽度（不可拖拽，默认收起，展开后浮于编辑器上方） |
 | libs | object | { lodash, dayjs } | 可用库集合 |
 | onChange | function | - | 配置变化回调函数 |
 | toolbarExtra | ReactNode | - | 扩展工具栏按钮（渲染在内置操作之后，窄屏放不下时收进「更多」） |
@@ -656,6 +656,7 @@ render(<AiExample />);
 | packageInfo | `{ name, displayName, version, description, remotes }` | - | 注入 `.live` 包信息，覆盖 `manifest.json` 中的同名字段；未传的字段保持原值 |
 | history | boolean \| object | true | 编辑历史。`false` 关闭；不传或 `true` 时，已打开的站点文件优先写入该站点，站点没有历史接口或尚未保存成文件时写入 `localStorage`；传入对象时使用该存储，需提供 `list`、`get`、`append`、`remove`、`clear` |
 | readOnly | boolean | false | 只读。代码、参数、组件域和包内文件不可改，新建、保存、导入、撤销和恢复历史不可用；预览、切换视图、复制和下载仍可用 |
+| renderModal | function(props) | components-core:Modal | 编辑器内弹窗的渲染函数，作用于 `.live` 包信息、样式引用、站点面板、另存为、内容地址及删除确认弹窗。表单弹窗的 props 为 `@kne/form-info` FormModal 宿主协议（`onCancel`、`footer`、`modalRender`、`formProps`、`saveText`、`cancelText` 等），其余为 antd `Modal` 属性；默认使用 `components-core:Modal` |
 
 打开 `.live` 后，编辑器展示包内文件树、源码与实时预览。`.jsx`、`.js`、`.css`、`.scss` 只能新建在 `src` 下：`.jsx` 会作为子组件写入对应层的 `components`，`.js` 会作为工具写入 `dependencies`，`.css` / `.scss` 会写入 `styles`，以下划线开头的 `.scss` 写入 `styleDependencies`，只供其他样式引用；新建的样式会自动由组件引用，依次匹配同名组件、发起新建的组件和所在目录的组件。包内还可以放 JSON、SVG、文本和图片：可新建 `.json` / `.svg`，也可在新建文件面板或文件树菜单里上传到对应目录；这些文件不写入清单。各层源码都可使用 `assets.url(path)`、`assets.text(path)`、`assets.json(path)`，路径相对包根。样式里指向包内文件的相对 `url(...)` 会在预览时换成可显示的地址。图片在编辑器中预览，不按文本编辑。`manifest.json` 只读，名称、描述、版本、远程源通过文件树顶部的设置按钮修改，由 `packageInfo` 传入的字段不可修改，打开组件入口 `.jsx` 时，代码上方可切换「组件参数」「组件域」「组件内容」，参数和组件域写回该组件自己的定义，「引用参考」列出该组件可用的参数、组件和工具；`.scss` 文件菜单的「添加引用」用于选择要用 `@use` 引入的其他 `.scss`，`@use` 的文件会自动声明到对应组件，打开 `.scss` 时，顶部「引用参考」列出引用它的组件和可用 `@use` 引入的样式；工具库由 `libs` 注入，新建包和组件时自动声明，界面不提供修改；重命名或删除文件时，描述文件中的引用会同步更新。`getValue` / `onChange` 输出 `LIVEPKG1:` 包装字符串。站点文件按类型区分扩展名：单文件组件为 `.jsx`，多文件包为 `.live`，新建时选择类型，另存为时按当前内容自动使用对应扩展名。新建按钮创建空白包；下载按钮会把当前包（或由旧配置生成的包）导出为 `.live` ZIP。
 
@@ -712,7 +713,7 @@ render(<AiExample />);
 
 #### 多站点文件系统 (`sites`)
 
-传入 `sites: [{ host, name }]`（可为 `[]`）后，左侧显示站点列表与文件树（基于 `@kne/file-system-view`）。
+传入 `sites: [{ host, name }]`（可为 `[]`）后，可通过左侧折叠栏展开站点列表与文件树（基于 `@kne/file-system-view`）。面板默认收起，展开后浮于编辑器左侧，不占用编辑区空间。
 
 **站点来源与排序：**
 
@@ -745,7 +746,7 @@ render(<AiExample />);
 | POST | `{host}/ai/start` | 创建 AI 流任务（需 `aiEnabled`） |
 | GET | `{host}/ai/stream?token=` | AI SSE 流式输出 |
 
-远程站点且当前选中站点的 `info.aiEnabled` 为 true 时，编辑器右侧显示 AI 助手；未选站点、localStorage 站点或不支持 AI 的站点不显示。多轮完善需求后点「开始生成」写入编辑器；可选「限定到选中组件」。
+远程站点且当前选中站点的 `info.aiEnabled` 为 true 时，可通过工具栏展开编辑器右侧的 AI 助手（默认收起）；未选站点、localStorage 站点或不支持 AI 的站点不显示。多轮完善需求后点「开始生成」写入编辑器；可选「限定到选中组件」。
 
 自测可用 `LiveComponentEditor.installAiSiteMock()`（见文档示例「AI 助手（Mock）」），拦截 `https://mock-live-ai.local`。
 
