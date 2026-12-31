@@ -1,6 +1,6 @@
 {
   "name": "@kne-components/components-thirdparty",
-  "version": "0.1.85",
+  "version": "0.1.86",
   "description": "用于封装一些体积较大的需要使用时再加载的第三方库.",
   "scripts": {
     "init": "husky",
@@ -88,6 +88,7 @@
   "dependencies": {
     "@ant-design/icons": "^6.1.0",
     "@ckeditor/ckeditor5-react": "^11.0.1",
+    "@dimforge/rapier2d-compat": "^0.21.0",
     "@google/model-viewer": "^4.2.0",
     "@kne/app-children-router": "^0.1.9",
     "@kne/ensure-slash": "^0.1.0",
@@ -111,10 +112,15 @@
     "@kne/use-resize": "^0.1.1",
     "@lottiefiles/dotlottie-web": "^0.83.2",
     "@monaco-editor/react": "^4.7.0",
+    "@pixi/react": "^9.0.1",
+    "@pixi/sound": "^6.2.0",
+    "animejs": "^5.1.0",
     "ckeditor5": "47.4.0",
     "dayjs": "^1.11.19",
     "js-yaml": "^4.3.2",
     "lottie-web": "^5.13.0",
+    "matter-js": "^0.20.0",
+    "pixi.js": "^8.24.0",
     "sass": "^1.75.0",
     "simplebar-react": "^3.3.2",
     "use-debounce": "^10.1.0"

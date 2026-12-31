@@ -1,0 +1,103 @@
+.pixi-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.pixi-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(2px);
+  color: var(--font-color-grey-6, #595959);
+  font-size: 13px;
+}
+
+.pixi-loading__track {
+  width: min(220px, 60%);
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+
+.pixi-loading__bar {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #38bdf8, #1677ff, #38bdf8);
+  background-size: 200% 100%;
+  transition: width 0.25s ease;
+  animation: pixi-loading-flow 1.2s linear infinite;
+}
+
+.pixi-loading__percent {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.pixi-loading__text {
+  color: var(--font-color-grey-5, #8c8c8c);
+}
+
+.pixi-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 80%;
+  text-align: center;
+}
+
+.pixi-error::before {
+  content: '⚠';
+  font-size: 28px;
+  line-height: 1;
+  color: #faad14;
+}
+
+.pixi-error__title {
+  color: var(--font-color-grey-8, #262626);
+  font-weight: 500;
+}
+
+.pixi-error__message {
+  color: var(--font-color-grey-5, #8c8c8c);
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.pixi-error__retry {
+  padding: 2px 12px;
+  border: 1px solid var(--primary-color, #1677ff);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary-color, #1677ff);
+  font-size: 13px;
+  line-height: 22px;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+
+  &:hover {
+    background: var(--primary-color, #1677ff);
+    color: #fff;
+  }
+}
+
+@keyframes pixi-loading-flow {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}

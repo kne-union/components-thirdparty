@@ -31,6 +31,7 @@ npm i --save @kne-components/components-thirdparty
 | [LottiePlayer](docs/LottiePlayer.md) | ### 组件概述 LottiePlayer 是基于 Lottie Web 的动画播放器组件，用于播放 Adobe After Effects 导出的动画文件。该组件支持 JSON 格式的动画数据，提供了流畅的动画播放体验。 ###… |
 | [MarkdownRender](docs/MarkdownRender.md) | 基于 `@kne/markdown-components-render` 的 Markdown 渲染封装，在标准 Markdown 上支持通过 YML 代码块与行内语法嵌入 React 组件，并可用 `variables`… |
 | [ModelView](docs/ModelView.md) | 使用 @google/model-viewer 展示 3D 模型的组件，仅支持 GLB 格式，可配置自动旋转、相机控制、阴影效果等。 |
+| [Pixi](docs/Pixi.md) | ### 组件概述 Pixi 基于 PixiJS v8 与官方 React 绑定 `@pixi/react`，以声明式 JSX 渲染 2D 图形、精灵与文字，替代手写 Application 初始化与销毁逻辑。 ### 主要特性 -… |
 | [PostCat](docs/PostCat.md) | OpenAPI 文档管理与展示组件，参考 [components-postcat](https://github.com/kne-union/components-postcat) 用最新组件重新实现，采用与… |
 | [TemplateEditor](docs/TemplateEditor.md) | ### 组件概述 TemplateEditor 是邮件 / 通知模板编辑器，基于 CKEditor 的邮件工具栏与 Liquid 模板变量、条件、循环插件，提供「编辑 /… |
 
