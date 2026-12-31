@@ -1,0 +1,91 @@
+{
+  "isFull": false,
+  "list": [
+    {
+      "title": "基础用法",
+      "description": "用声明式 pixiContainer / pixiGraphics / pixiText 绘制图形，画布随容器自适应。",
+      "code": "./base.js",
+      "scope": [
+        {
+          "name": "_Pixi",
+          "packageName": "@components/Pixi"
+        }
+      ]
+    },
+    {
+      "title": "资源加载进度条动画",
+      "description": "通过 assets 声明 8 个分阶段返回的资源，加载期间在画布中央显示默认进度条与百分比，全部就绪后自动隐藏并渲染图片网格；切换 assets 时组件会重置旧资源并重新加载，点击「重新加载」可反复查看进度动画。",
+      "code": "./loading.js",
+      "scope": [
+        {
+          "name": "_Pixi",
+          "packageName": "@components/Pixi"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        }
+      ]
+    },
+    {
+      "title": "精灵收集场景（assets 自动加载 + 音效懒加载）",
+      "description": "通过 assets 声明自动加载 SVG 贴图，通过 sound 声明按需懒加载 @pixi/sound；支持拖动、方向键与按钮操作，音效按 sfx 声道控制音量与静音。",
+      "code": "./scene.js",
+      "scope": [
+        {
+          "name": "_Pixi",
+          "packageName": "@components/Pixi"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        }
+      ]
+    },
+    {
+      "title": "animejs 动画 API 与 ref 调用",
+      "description": "基于 animejs v5 用 Animate 声明循环旋转与往返缩放，通过 ref 控制播放/暂停，并配合 antd 控件（Segmented 预设色与 ColorPicker 取色）实时调整画布背景色、速度与画布尺寸。",
+      "code": "./interactive.js",
+      "scope": [
+        {
+          "name": "_Pixi",
+          "packageName": "@components/Pixi"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        }
+      ]
+    },
+    {
+      "title": "物理引擎（matter / rapier 双引擎按需懒加载）",
+      "description": "通过 physics=\"matter\" | \"rapier\" 声明按需懒加载对应物理引擎，统一物理世界适配器自动按固定步长步进；Segmented 切换引擎会销毁旧世界并重新懒加载，点击画布空白处可投放箱子或小球。",
+      "code": "./physics.js",
+      "scope": [
+        {
+          "name": "_Pixi",
+          "packageName": "@components/Pixi"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        }
+      ]
+    },
+    {
+      "title": "小游戏功能扩展（按需懒加载 features）",
+      "description": "通过 features 声明按需懒加载输入、音频、场景状态、摄像机、粒子、非物理碰撞、帧动画、性能、调试、屏幕与 HUD 扩展；Segmented 可在「完整扩展」与「精简模式」间切换，未声明的扩展模块不会加载，切换时会销毁旧实例并重新创建。",
+      "code": "./features.js",
+      "scope": [
+        {
+          "name": "_Pixi",
+          "packageName": "@components/Pixi"
+        },
+        {
+          "name": "antd",
+          "packageName": "antd"
+        }
+      ]
+    }
+  ]
+}
